@@ -1,0 +1,45 @@
+{
+  "name": "wordcalc",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Inline variables and calculation fields for Microsoft Word",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "node scripts/build-manifest.mjs --dev && vite",
+    "start": "npm run dev",
+    "build": "node scripts/build-manifest.mjs && tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "icons": "node scripts/generate-icons.mjs",
+    "manifest": "node scripts/build-manifest.mjs",
+    "package": "node scripts/build-manifest.mjs && node scripts/package-addin.mjs",
+    "sideload": "node scripts/sideload.mjs",
+    "unsideload": "node scripts/unsideload.mjs"
+  },
+  "dependencies": {
+    "@fluentui/react-components": "^9.54.0",
+    "@fluentui/react-icons": "^2.0.245",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/office-js": "^1.0.500",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "office-addin-dev-certs": "^1.13.5",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5",
+    "vitest": "^3.2.7"
+  },
+  "allowScripts": {
+    "esbuild@0.25.12": true,
+    "esbuild@0.21.5": true
+  }
+}

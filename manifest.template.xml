@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OfficeApp
+  xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0"
+  xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides"
+  xsi:type="TaskPaneApp">
+
+  <Id>3f1c8a4e-5b2d-4c9a-9e7f-2a6b1d0c8e45</Id>
+  <Version>1.0.0.0</Version>
+  <ProviderName>WordCalc</ProviderName>
+  <DefaultLocale>en-US</DefaultLocale>
+
+  <DisplayName DefaultValue="WordCalc" />
+  <Description DefaultValue="Inline variables and calculation fields for Word. Insert a named value anywhere, then insert formulas that use it." />
+  <IconUrl DefaultValue="__BASE_URL__/assets/icon-32.png" />
+  <HighResolutionIconUrl DefaultValue="__BASE_URL__/assets/icon-80.png" />
+  <SupportUrl DefaultValue="https://github.com/__OWNER__/__REPO__" />
+
+  <AppDomains>
+    <AppDomain>__ORIGIN__</AppDomain>
+  </AppDomains>
+
+  <Hosts>
+    <Host Name="Document" />
+  </Hosts>
+
+  <DefaultSettings>
+    <SourceLocation DefaultValue="__BASE_URL__/taskpane.html" />
+  </DefaultSettings>
+
+  <Permissions>ReadWriteDocument</Permissions>
+
+  <VersionOverrides
+    xmlns="http://schemas.microsoft.com/office/taskpaneappversionoverrides"
+    xsi:type="VersionOverridesV1_0">
+    <Requirements>
+      <bt:Sets DefaultMinVersion="1.4">
+        <bt:Set Name="WordApi" MinVersion="1.4" />
+      </bt:Sets>
+    </Requirements>
+    <Hosts>
+      <Host xsi:type="Document">
+        <DesktopFormFactor>
+          <FunctionFile resid="Commands.Url" />
+          <ExtensionPoint xsi:type="PrimaryCommandSurface">
+            <OfficeTab id="TabHome">
+              <Group id="WordCalc.Group">
+                <Label resid="Group.Label" />
+                <Icon>
+                  <bt:Image size="16" resid="Icon.16" />
+                  <bt:Image size="32" resid="Icon.32" />
+                  <bt:Image size="80" resid="Icon.80" />
+                </Icon>
+
+                <Control xsi:type="Button" id="WordCalc.Open">
+                  <Label resid="Open.Label" />
+                  <Supertip>
+                    <Title resid="Open.Label" />
+                    <Description resid="Open.Description" />
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="Icon.16" />
+                    <bt:Image size="32" resid="Icon.32" />
+                    <bt:Image size="80" resid="Icon.80" />
+                  </Icon>
+                  <Action xsi:type="ShowTaskpane">
+                    <TaskpaneId>WordCalcPane</TaskpaneId>
+                    <SourceLocation resid="Taskpane.Url" />
+                  </Action>
+                </Control>
+
+                <Control xsi:type="Button" id="WordCalc.Recalculate">
+                  <Label resid="Recalc.Label" />
+                  <Supertip>
+                    <Title resid="Recalc.Label" />
+                    <Description resid="Recalc.Description" />
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="Icon.16" />
+                    <bt:Image size="32" resid="Icon.32" />
+                    <bt:Image size="80" resid="Icon.80" />
+                  </Icon>
+                  <Action xsi:type="ExecuteFunction">
+                    <FunctionName>recalculate</FunctionName>
+                  </Action>
+                </Control>
+              </Group>
+            </OfficeTab>
+          </ExtensionPoint>
+        </DesktopFormFactor>
+      </Host>
+    </Hosts>
+
+    <Resources>
+      <bt:Images>
+        <bt:Image id="Icon.16" DefaultValue="__BASE_URL__/assets/icon-16.png" />
+        <bt:Image id="Icon.32" DefaultValue="__BASE_URL__/assets/icon-32.png" />
+        <bt:Image id="Icon.80" DefaultValue="__BASE_URL__/assets/icon-80.png" />
+      </bt:Images>
+      <bt:Urls>
+        <bt:Url id="Taskpane.Url" DefaultValue="__BASE_URL__/taskpane.html" />
+        <bt:Url id="Commands.Url" DefaultValue="__BASE_URL__/commands.html" />
+      </bt:Urls>
+      <bt:ShortStrings>
+        <bt:String id="Group.Label" DefaultValue="WordCalc" />
+        <bt:String id="Open.Label" DefaultValue="WordCalc" />
+        <bt:String id="Recalc.Label" DefaultValue="Recalculate" />
+      </bt:ShortStrings>
+      <bt:LongStrings>
+        <bt:String id="Open.Description" DefaultValue="Open the WordCalc pane to add variables and calculations." />
+        <bt:String id="Recalc.Description" DefaultValue="Recalculate every WordCalc field in the document." />
+      </bt:LongStrings>
+    </Resources>
+  </VersionOverrides>
+</OfficeApp>
