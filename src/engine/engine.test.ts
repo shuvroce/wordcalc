@@ -12,7 +12,7 @@ import {
   serialToDateParts,
   type Scalar,
 } from "./index";
-import { renameInExpression, validateName } from "../word/tags";
+import { normalizeExpression, renameInExpression, validateName } from "../word/tags";
 
 function evaluate(source: string, variables: Record<string, Scalar> = {}): Scalar {
   const lookup = new Map(Object.entries(variables).map(([key, value]) => [key.toLowerCase(), value]));
@@ -310,5 +310,14 @@ describe("renaming", () => {
   it("is case-insensitive and leaves other names alone", () => {
     const result = renameInExpression("Rate + rate2", "rate", "tax");
     expect(result.expression).toBe("tax + rate2");
+  });
+});
+
+describe("expression normalisation", () => {
+  it("drops a leading equals sign and surrounding space", () => {
+    expect(normalizeExpression("= a + 1")).toBe("a + 1");
+    expect(normalizeExpression("  =a + 1  ")).toBe("a + 1");
+    expect(normalizeExpression("a + 1")).toBe("a + 1");
+    expect(normalizeExpression("=")).toBe("");
   });
 });
