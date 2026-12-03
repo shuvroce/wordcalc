@@ -12,11 +12,15 @@ body {
   color: var(--colorNeutralForeground1);
 }
 
-/* FluentProvider renders a div; make it fill the pane so the footer sits at the bottom. */
-.wc-root {
+/*
+ * FluentProvider renders a div; make the top-level one fill the pane so the
+ * footer sits at the bottom. Scope by `#root >` on purpose: Fluent copies the
+ * provider's class list onto portal mount nodes (tooltips, dialogs), and a
+ * generic height/background rule there would stretch those nodes into a
+ * full-window overlay above the whole app.
+ */
+#root > .fui-FluentProvider {
   height: 100%;
-  background: var(--colorNeutralBackground1);
-  color: var(--colorNeutralForeground1);
 }
 
 .wc-app {

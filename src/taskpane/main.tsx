@@ -50,7 +50,7 @@ function mount(element: ReactElement) {
   if (mounted) return;
   mounted = true;
   root.render(
-    <FluentProvider theme={preferredTheme()} className="wc-root">
+    <FluentProvider theme={preferredTheme()} applyStylesToPortals={false}>
       {element}
     </FluentProvider>,
   );
