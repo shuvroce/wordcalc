@@ -54,6 +54,7 @@ export default defineConfig(({ mode }) => ({
     emptyOutDir: true,
     rollupOptions: {
       input: {
+        landing: entry("index.html"),
         taskpane: entry("taskpane.html"),
         commands: entry("commands.html"),
       },

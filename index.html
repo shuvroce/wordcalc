@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WordCalc — variables and calculations for Word</title>
+    <meta
+      name="description"
+      content="Inline variables and Excel-style calculation fields for Microsoft Word on Windows and macOS."
+    />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #faf9f8;
+        --card: #ffffff;
+        --text: #1b1a19;
+        --muted: #605e5c;
+        --line: #e1dfdd;
+        --accent: #0f6cbd;
+        --accent-text: #ffffff;
+        --code-bg: #f3f2f1;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #1b1a19;
+          --card: #252423;
+          --text: #f3f2f1;
+          --muted: #c8c6c4;
+          --line: #3b3a39;
+          --accent: #479ef5;
+          --accent-text: #0b1a2a;
+          --code-bg: #323130;
+        }
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 32px 20px;
+        background: var(--bg);
+        color: var(--text);
+        font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+        line-height: 1.55;
+      }
+
+      main {
+        width: 100%;
+        max-width: 680px;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 32px;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: 30px;
+        letter-spacing: -0.02em;
+      }
+
+      .tagline {
+        margin: 6px 0 24px;
+        color: var(--muted);
+        font-size: 16px;
+      }
+
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-bottom: 28px;
+      }
+
+      .button {
+        display: inline-block;
+        padding: 9px 18px;
+        border-radius: 6px;
+        font-weight: 600;
+        font-size: 14px;
+        text-decoration: none;
+        border: 1px solid transparent;
+      }
+
+      .button--primary {
+        background: var(--accent);
+        color: var(--accent-text);
+      }
+
+      .button--secondary {
+        border-color: var(--line);
+        color: var(--text);
+      }
+
+      .button:hover {
+        filter: brightness(1.08);
+      }
+
+      h2 {
+        font-size: 15px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--muted);
+        margin: 0 0 10px;
+      }
+
+      ol {
+        margin: 0 0 24px;
+        padding-left: 22px;
+      }
+
+      li {
+        margin-bottom: 6px;
+      }
+
+      code {
+        background: var(--code-bg);
+        border-radius: 4px;
+        padding: 1px 5px;
+        font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+        font-size: 13px;
+      }
+
+      .note {
+        margin: 0 0 24px;
+        padding: 12px 14px;
+        border-left: 3px solid var(--accent);
+        background: var(--code-bg);
+        border-radius: 0 6px 6px 0;
+        font-size: 14px;
+        color: var(--muted);
+      }
+
+      footer {
+        border-top: 1px solid var(--line);
+        padding-top: 16px;
+        font-size: 13px;
+        color: var(--muted);
+      }
+
+      footer a {
+        color: var(--accent);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>WordCalc</h1>
+      <p class="tagline">
+        Inline variables and Excel-style calculation fields for Microsoft Word. Put a named value
+        anywhere in a document, then use it in formulas anywhere else.
+      </p>
+
+      <div class="actions">
+        <a class="button button--primary" href="taskpane.html?demo=1">Try the demo</a>
+        <a class="button button--secondary" href="https://github.com/shuvroce/wordcalc">View the source</a>
+      </div>
+
+      <p class="note">
+        The demo runs the real task pane in your browser with a sample document — nothing is saved.
+        In Word, variables and calculations are live content controls that update with one click.
+      </p>
+
+      <h2>Install</h2>
+      <ol>
+        <li>
+          Download <code>WordCalc-1.0.0.zip</code> from the
+          <a href="https://github.com/shuvroce/wordcalc/releases">releases page</a> and extract it
+          somewhere permanent.
+        </li>
+        <li>
+          <strong>Windows:</strong> right-click <code>install-windows.ps1</code> and choose
+          <em>Run with PowerShell</em>.
+          <br />
+          <strong>macOS:</strong> right-click <code>install-mac.command</code> and choose
+          <em>Open</em>.
+        </li>
+        <li>Quit Word completely, reopen it, and look for the <strong>WordCalc</strong> group on the Home tab.</li>
+      </ol>
+
+      <footer>
+        Works with Word desktop for Windows and macOS (Microsoft 365 / Word 2021+). No macros, no
+        backend, and document data never leaves the file.
+      </footer>
+    </main>
+  </body>
+</html>
