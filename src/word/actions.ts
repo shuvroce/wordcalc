@@ -37,6 +37,17 @@ function writeText(control: Word.ContentControl, text: string): void {
 }
 
 /**
+ * Calculation controls are locked with `cannotEdit`, and Word refuses to write
+ * into a locked content control (GeneralException / 0x80004005). Unlock it for
+ * the queued write, then lock it again. Callers sync afterwards.
+ */
+function writeCalculationText(control: Word.ContentControl, text: string): void {
+  control.cannotEdit = false;
+  writeText(control, text);
+  control.cannotEdit = true;
+}
+
+/**
  * Content controls inserted into headers, footers or text boxes are not part of
  * the document body collection, so WordCalc would never see them again. Detect
  * that case, remove the stray control, and explain it.
@@ -121,7 +132,7 @@ export async function recalculateDocument(): Promise<RecalcResult> {
       if (calc.display === calc.text) continue;
       const control = scan.controlsById.get(calc.id);
       if (!control) continue;
-      writeText(control, calc.display);
+      writeCalculationText(control, calc.display);
       updated += 1;
     }
 
@@ -156,9 +167,8 @@ export async function insertCalculation(input: {
     const control = (await caretRange(context)).insertContentControl();
     control.tag = CALC_TAG;
     control.title = calcTitle(expression);
-    control.cannotEdit = true;
     control.appearance = Word.ContentControlAppearance.boundingBox;
-    writeText(control, "");
+    writeCalculationText(control, "");
     await context.sync();
     await assertInBody(context, control);
 
