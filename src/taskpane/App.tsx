@@ -25,8 +25,12 @@ import {
 } from "@fluentui/react-components";
 import {
   ArrowSyncRegular,
+  CalculatorRegular,
   DismissRegular,
+  HighlightRegular,
   MoreHorizontalRegular,
+  WeatherMoonRegular,
+  WeatherSunnyRegular,
 } from "@fluentui/react-icons";
 import { CalculationDialog } from "./components/CalculationDialog";
 import { CalculationList } from "./components/CalculationList";
@@ -38,7 +42,13 @@ import type { CalculationView } from "../word";
 
 type TabId = "variables" | "calculations" | "problems";
 
-export function App({ api }: { api: WordCalcApi }) {
+interface AppProps {
+  api: WordCalcApi;
+  theme?: "light" | "dark";
+  onToggleTheme?: () => void;
+}
+
+export function App({ api, theme, onToggleTheme }: AppProps) {
   const wc = api;
   const [tab, setTab] = useState<TabId>("variables");
   const [flattenOpen, setFlattenOpen] = useState(false);
@@ -84,13 +94,48 @@ export function App({ api }: { api: WordCalcApi }) {
     <div className="wc-app">
       <header className="wc-header">
         <div className="wc-brand">
-          <span className="wc-brand-name">WordCalc</span>
-          <span className="wc-brand-sub">
-            {doc.variables.length} variable{doc.variables.length === 1 ? "" : "s"} ·{" "}
-            {doc.calculations.length} calculation{doc.calculations.length === 1 ? "" : "s"}
+          <span className="wc-brand-mark" aria-hidden>
+            <CalculatorRegular />
+          </span>
+          <span className="wc-brand-text">
+            <span className="wc-brand-name">WordCalc</span>
+            <span className="wc-brand-sub">
+              {doc.variables.length} variable{doc.variables.length === 1 ? "" : "s"} ·{" "}
+              {doc.calculations.length} calculation{doc.calculations.length === 1 ? "" : "s"}
+            </span>
           </span>
         </div>
         <div className="wc-header-actions">
+          {onToggleTheme && (
+            <Tooltip
+              content={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+              relationship="description"
+            >
+              <Button
+                size="small"
+                appearance="subtle"
+                icon={theme === "dark" ? <WeatherSunnyRegular /> : <WeatherMoonRegular />}
+                aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+                onClick={onToggleTheme}
+              />
+            </Tooltip>
+          )}
+          <Tooltip
+            content={
+              wc.highlightOn ? "Clear field highlights" : "Highlight variables and results"
+            }
+            relationship="description"
+          >
+            <Button
+              size="small"
+              appearance="subtle"
+              icon={<HighlightRegular />}
+              aria-label={wc.highlightOn ? "Clear field highlights" : "Highlight fields"}
+              aria-pressed={wc.highlightOn}
+              onClick={() => void wc.toggleHighlight()}
+              disabled={wc.busy}
+            />
+          </Tooltip>
           <Tooltip content="Recalculate every field in the document" relationship="description">
             <Button
               size="small"
@@ -128,10 +173,19 @@ export function App({ api }: { api: WordCalcApi }) {
         selectedValue={tab}
         onTabSelect={(_, data) => setTab(data.value as TabId)}
       >
-        <Tab value="variables">Variables</Tab>
-        <Tab value="calculations">Calculations</Tab>
+        <Tab value="variables">
+          Variables <span className="wc-tab-count">{doc.variables.length}</span>
+        </Tab>
+        <Tab value="calculations">
+          Calculations <span className="wc-tab-count">{doc.calculations.length}</span>
+        </Tab>
         <Tab value="problems">
-          Problems{doc.problems.length > 0 ? ` (${doc.problems.length})` : ""}
+          Problems{" "}
+          <span
+            className={`wc-tab-count${doc.problems.length > 0 ? " wc-tab-count--warning" : ""}`}
+          >
+            {doc.problems.length}
+          </span>
         </Tab>
       </TabList>
 
@@ -247,9 +301,6 @@ export function App({ api }: { api: WordCalcApi }) {
               />
             </DialogContent>
             <DialogActions>
-              <Button appearance="secondary" onClick={() => setFlattenOpen(false)}>
-                Cancel
-              </Button>
               <Button
                 appearance="primary"
                 onClick={() => {
@@ -258,6 +309,9 @@ export function App({ api }: { api: WordCalcApi }) {
                 }}
               >
                 Flatten
+              </Button>
+              <Button appearance="secondary" onClick={() => setFlattenOpen(false)}>
+                Cancel
               </Button>
             </DialogActions>
           </DialogBody>

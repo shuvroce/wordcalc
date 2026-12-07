@@ -4,9 +4,11 @@ import {
   ArrowRightRegular,
   DeleteRegular,
   EditRegular,
+  MathFormulaRegular,
 } from "@fluentui/react-icons";
 import type { CalcFormat } from "../../engine";
 import type { CalculationView } from "../../word";
+import { prettyExpression } from "../formula";
 
 interface CalculationListProps {
   calculations: CalculationView[];
@@ -42,20 +44,24 @@ export function CalculationList({
 
       {calculations.length === 0 ? (
         <div className="wc-empty">
-          No calculations yet.
-          <br />
-          Add one like <code>subtotal * 1.2</code>.
+          <span className="wc-empty-icon" aria-hidden>
+            <MathFormulaRegular />
+          </span>
+          <strong>No calculations yet</strong>
+          <span>
+            Add one like <code>subtotal * 1.2</code>.
+          </span>
         </div>
       ) : (
         <div className="wc-list">
           {calculations.map((calc) => (
             <div
               key={calc.id}
-              className={`wc-card${calc.error ? " wc-card--error" : ""}`}
+              className={`wc-card wc-card--calculation${calc.error ? " wc-card--error" : ""}`}
             >
               <div className="wc-card-top">
                 <span className="wc-formula" title={calc.expression ?? ""}>
-                  {calc.expression ? `= ${calc.expression}` : "No formula stored"}
+                  {calc.expression ? `= ${prettyExpression(calc.expression)}` : "No formula stored"}
                 </span>
                 <div className="wc-card-actions">
                   <Tooltip content="Go to field" relationship="label">

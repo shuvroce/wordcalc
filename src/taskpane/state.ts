@@ -12,6 +12,7 @@ import {
   renameVariable,
   repairDocument,
   selectControl,
+  setFieldHighlight,
   setVariableValue,
   updateCalculation,
   type DocumentState,
@@ -60,6 +61,7 @@ export function useWordCalc() {
   const [doc, setDoc] = useState<DocumentState>(EMPTY_DOC);
   const [busy, setBusy] = useState(false);
   const [autoRecalc, setAutoRecalc] = useState(false);
+  const [highlightOn, setHighlightOn] = useState(false);
   const [notice, setNotice] = useState<Notice | undefined>();
 
   const mountedRef = useRef(true);
@@ -298,12 +300,38 @@ export function useWordCalc() {
     [mutate],
   );
 
+  const toggleHighlight = useCallback(
+    () =>
+      enqueue(async () => {
+        setBusy(true);
+        try {
+          const enabled = !highlightOn;
+          const result = await setFieldHighlight(enabled);
+          setHighlightOn(enabled);
+          setNotice({
+            intent: "success",
+            text: enabled
+              ? result.highlighted === 0
+                ? "There are no WordCalc fields to highlight."
+                : `Highlighted ${result.highlighted} field${result.highlighted === 1 ? "" : "s"}.`
+              : "Field highlights cleared.",
+          });
+        } catch (caught) {
+          setNotice({ intent: "error", text: messageOf(caught) });
+        } finally {
+          setBusy(false);
+        }
+      }),
+    [enqueue, highlightOn],
+  );
+
   return {
     status,
     error,
     doc,
     busy,
     autoRecalc,
+    highlightOn,
     notice,
     dismissNotice: () => setNotice(undefined),
     refresh,
@@ -317,6 +345,7 @@ export function useWordCalc() {
     reveal,
     repair,
     flatten,
+    toggleHighlight,
   };
 }
 

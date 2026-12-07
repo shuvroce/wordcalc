@@ -181,6 +181,132 @@ const DEFINITIONS: FunctionInfo[] = [
     call: (args) => power(toNumber(args[0]), toNumber(args[1])),
   },
   {
+    name: "ROOT",
+    minArgs: 2,
+    maxArgs: 2,
+    signature: "ROOT(index, number)",
+    description: "Returns the nth root of a number.",
+    call: (args) => {
+      const index = toNumber(args[0]);
+      const value = toNumber(args[1]);
+      if (index <= 0) throw new CalcError("#NUM!", "root index must be positive");
+      if (value < 0) {
+        if (!Number.isInteger(index) || index % 2 === 0) throw new CalcError("#NUM!");
+        return -Math.pow(-value, 1 / index);
+      }
+      const result = Math.pow(value, 1 / index);
+      if (!Number.isFinite(result)) throw new CalcError("#NUM!");
+      return result;
+    },
+  },
+  {
+    name: "LN",
+    minArgs: 1,
+    maxArgs: 1,
+    signature: "LN(number)",
+    description: "Returns the natural logarithm.",
+    call: (args) => {
+      const value = toNumber(args[0]);
+      if (value <= 0) throw new CalcError("#NUM!");
+      return Math.log(value);
+    },
+  },
+  {
+    name: "LOG",
+    minArgs: 1,
+    maxArgs: 2,
+    signature: "LOG(number, [base])",
+    description: "Returns the logarithm; base 10 when omitted.",
+    call: (args) => {
+      const value = toNumber(args[0]);
+      if (value <= 0) throw new CalcError("#NUM!");
+      const base = args.length > 1 ? toNumber(args[1]) : 10;
+      if (base <= 0) throw new CalcError("#NUM!");
+      if (base === 1) throw new CalcError("#DIV/0!");
+      return Math.log(value) / Math.log(base);
+    },
+  },
+  {
+    name: "SIN",
+    minArgs: 1,
+    maxArgs: 1,
+    signature: "SIN(number)",
+    description: "Returns the sine of an angle in radians.",
+    call: (args) => Math.sin(toNumber(args[0])),
+  },
+  {
+    name: "COS",
+    minArgs: 1,
+    maxArgs: 1,
+    signature: "COS(number)",
+    description: "Returns the cosine of an angle in radians.",
+    call: (args) => Math.cos(toNumber(args[0])),
+  },
+  {
+    name: "TAN",
+    minArgs: 1,
+    maxArgs: 1,
+    signature: "TAN(number)",
+    description: "Returns the tangent of an angle in radians.",
+    call: (args) => Math.tan(toNumber(args[0])),
+  },
+  {
+    name: "ASIN",
+    minArgs: 1,
+    maxArgs: 1,
+    signature: "ASIN(number)",
+    description: "Returns the inverse sine in radians.",
+    call: (args) => {
+      const value = toNumber(args[0]);
+      if (value < -1 || value > 1) throw new CalcError("#NUM!");
+      return Math.asin(value);
+    },
+  },
+  {
+    name: "ACOS",
+    minArgs: 1,
+    maxArgs: 1,
+    signature: "ACOS(number)",
+    description: "Returns the inverse cosine in radians.",
+    call: (args) => {
+      const value = toNumber(args[0]);
+      if (value < -1 || value > 1) throw new CalcError("#NUM!");
+      return Math.acos(value);
+    },
+  },
+  {
+    name: "ATAN",
+    minArgs: 1,
+    maxArgs: 1,
+    signature: "ATAN(number)",
+    description: "Returns the inverse tangent in radians.",
+    call: (args) => Math.atan(toNumber(args[0])),
+  },
+  {
+    name: "SIGMA",
+    minArgs: 4,
+    maxArgs: 4,
+    signature: "SIGMA(variable, start, end, expression)",
+    description: "Adds an expression as a variable runs over a range.",
+    lazy: true,
+  },
+  {
+    name: "INTEGRAL",
+    minArgs: 4,
+    maxArgs: 4,
+    signature: "INTEGRAL(variable, lower, upper, expression)",
+    description: "Approximates a definite integral numerically.",
+    lazy: true,
+  },
+  {
+    name: "DERIVATIVE",
+    minArgs: 2,
+    maxArgs: 2,
+    signature: "DERIVATIVE(variable, expression)",
+    description: "Approximates the derivative at the variable's current value.",
+    lazy: true,
+  },
+  {
     name: "IF",
     minArgs: 2,
     maxArgs: 3,

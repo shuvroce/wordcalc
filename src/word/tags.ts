@@ -1,7 +1,9 @@
 import { FUNCTION_NAMES, tokenize } from "../engine";
 
 export const VARIABLE_TAG_PREFIX = "wc1:v:";
-export const CALC_TAG = "wc1:c";
+export const VARIABLE_TAG = "v";
+export const CALC_TAG = "c";
+export const LEGACY_CALC_TAG = "wc1:c";
 export const VARIABLE_TITLE_PREFIX = "WordCalc variable: ";
 export const CALC_TITLE_PREFIX = "=";
 
@@ -11,8 +13,13 @@ export const MAX_NAME_LENGTH = 40;
 const NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const RESERVED = new Set(["TRUE", "FALSE", ...FUNCTION_NAMES]);
 
-export function variableTag(name: string): string {
-  return `${VARIABLE_TAG_PREFIX}${name}`;
+/** New variables use a short tag; the name lives in the title. */
+export function variableTag(): string {
+  return VARIABLE_TAG;
+}
+
+export function isVariableTag(tag: string): boolean {
+  return tag === VARIABLE_TAG || tag.startsWith(VARIABLE_TAG_PREFIX);
 }
 
 export function variableTitle(name: string): string {
@@ -51,7 +58,7 @@ export function parseCalcTitle(title: string): string | null {
 }
 
 export function isCalcTag(tag: string): boolean {
-  return tag === CALC_TAG;
+  return tag === CALC_TAG || tag === LEGACY_CALC_TAG;
 }
 
 /**

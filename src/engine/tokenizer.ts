@@ -22,6 +22,20 @@ export interface Token {
 
 const OPERATORS = ["<>", "<=", ">=", "<", ">", "=", "+", "-", "*", "/", "^", "&", "%"];
 
+/**
+ * Natural math symbols people type (or that the formula palette inserts) are
+ * accepted as aliases for the ASCII operators. Mapping happens after strings
+ * are tokenized, so a symbol inside a text literal is left alone.
+ */
+const SYMBOL_OPERATORS: Record<string, string> = {
+  "\u00d7": "*",
+  "\u00f7": "/",
+  "\u2212": "-",
+  "\u2264": "<=",
+  "\u2265": ">=",
+  "\u2260": "<>",
+};
+
 function isDigit(ch: string): boolean {
   return ch >= "0" && ch <= "9";
 }
@@ -136,6 +150,13 @@ export function tokenize(source: string): Token[] {
 
     if (ch === ",") {
       tokens.push({ kind: "comma", value: ch, start: i, end: i + 1 });
+      i += 1;
+      continue;
+    }
+
+    const symbol = SYMBOL_OPERATORS[ch];
+    if (symbol) {
+      tokens.push({ kind: "operator", value: symbol, start: i, end: i + 1 });
       i += 1;
       continue;
     }

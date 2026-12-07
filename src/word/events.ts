@@ -1,4 +1,9 @@
-import { VARIABLE_TAG_PREFIX } from "./tags";
+import {
+  isCalcTag,
+  isVariableTag,
+  parseCalcTitle,
+  parseVariableTitle,
+} from "./tags";
 
 const DEBOUNCE_MS = 600;
 
@@ -22,26 +27,32 @@ async function schedule(): Promise<void> {
   }, DEBOUNCE_MS);
 }
 
-async function attachToNewControls(): Promise<void> {
-  await Word.run(async (context) => {
+async function attachToNewControls(): Promise<boolean> {
+  return Word.run(async (context) => {
     const collection = context.document.body.contentControls;
-    collection.load("items/id,items/tag");
+    collection.load("items/id,items/tag,items/title");
     await context.sync();
 
-    const fresh = collection.items.filter(
-      (control) =>
-        typeof control.tag === "string" &&
-        control.tag.startsWith(VARIABLE_TAG_PREFIX) &&
-        !attachedIds.has(control.id),
-    );
-    if (fresh.length === 0) return;
+    let found = false;
+    for (const control of collection.items) {
+      if (attachedIds.has(control.id)) continue;
 
-    for (const control of fresh) {
+      const tag = control.tag ?? "";
+      const title = control.title ?? "";
+      const isVariable = isVariableTag(tag) || parseVariableTitle(title) !== null;
+      const isCalculation = isCalcTag(tag) || parseCalcTitle(title) !== null;
+      if (!isVariable && !isCalculation) continue;
+
+      found = true;
       attachedIds.add(control.id);
-      registrations.push(control.onDataChanged.add(schedule));
-      control.track();
+      if (isVariable) {
+        registrations.push(control.onDataChanged.add(schedule));
+        control.track();
+      }
     }
+
     await context.sync();
+    return found;
   });
 }
 
@@ -64,7 +75,8 @@ export async function attachAutoRecalc(onChange: () => void): Promise<boolean> {
       registrations.push(
         context.document.onContentControlAdded.add(async () => {
           try {
-            await attachToNewControls();
+            const found = await attachToNewControls();
+            if (found) await schedule();
           } catch {
             // The document may be closing; the next attach will retry.
           }

@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Button,
@@ -11,19 +11,72 @@ import {
 } from "@fluentui/react-components";
 import { App } from "./App";
 import { useDemoCalc } from "./demo";
-import { useWordCalc } from "./state";
+import { useWordCalc, type WordCalcApi } from "./state";
 import "./styles.css";
 
-function preferredTheme() {
-  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? webDarkTheme : webLightTheme;
+type ThemeMode = "light" | "dark";
+
+const THEME_KEY = "wordcalc.theme";
+
+function loadThemeMode(): ThemeMode {
+  try {
+    const saved = window.localStorage.getItem(THEME_KEY);
+    if (saved === "light" || saved === "dark") return saved;
+  } catch {
+    // Storage can be unavailable in private or embedded contexts.
+  }
+  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+const initialThemeMode = loadThemeMode();
+document.documentElement.dataset.theme = initialThemeMode;
+document.documentElement.style.colorScheme = initialThemeMode;
+
+function useThemeMode() {
+  const [mode, setMode] = useState<ThemeMode>(initialThemeMode);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = mode;
+    document.documentElement.style.colorScheme = mode;
+    try {
+      window.localStorage.setItem(THEME_KEY, mode);
+    } catch {
+      // Persisting the preference is optional.
+    }
+  }, [mode]);
+
+  return [mode, setMode] as const;
+}
+
+function ThemedApp({ api }: { api: WordCalcApi }) {
+  const [mode, setMode] = useThemeMode();
+
+  return (
+    <FluentProvider theme={mode === "dark" ? webDarkTheme : webLightTheme}>
+      <App
+        api={api}
+        theme={mode}
+        onToggleTheme={() => setMode((current) => (current === "dark" ? "light" : "dark"))}
+      />
+    </FluentProvider>
+  );
+}
+
+function ThemedShell({ children }: { children: ReactElement }) {
+  const [mode] = useThemeMode();
+  return (
+    <FluentProvider theme={mode === "dark" ? webDarkTheme : webLightTheme}>
+      {children}
+    </FluentProvider>
+  );
 }
 
 function ConnectedPane() {
-  return <App api={useWordCalc()} />;
+  return <ThemedApp api={useWordCalc()} />;
 }
 
 function DemoPane() {
-  return <App api={useDemoCalc()} />;
+  return <ThemedApp api={useDemoCalc()} />;
 }
 
 function BootError({ detail }: { detail?: string }) {
@@ -49,11 +102,7 @@ let mounted = false;
 function mount(element: ReactElement) {
   if (mounted) return;
   mounted = true;
-  root.render(
-    <FluentProvider theme={preferredTheme()} applyStylesToPortals={false}>
-      {element}
-    </FluentProvider>,
-  );
+  root.render(element);
 }
 
 const wantsDemo = new URLSearchParams(window.location.search).has("demo");
@@ -64,15 +113,27 @@ if (wantsDemo) {
   mount(<DemoPane />);
 } else if (typeof Office === "undefined") {
   mount(
-    <BootError detail="The Office library did not load. Check the connection, then reload the pane." />,
+    <ThemedShell>
+      <BootError detail="The Office library did not load. Check the connection, then reload the pane." />
+    </ThemedShell>,
   );
 } else {
   Office.onReady((info) => {
     if (info.host === Office.HostType.Word) mount(<ConnectedPane />);
-    else mount(<BootError detail="WordCalc only runs in Microsoft Word." />);
+    else {
+      mount(
+        <ThemedShell>
+          <BootError detail="WordCalc only runs in Microsoft Word." />
+        </ThemedShell>,
+      );
+    }
   });
 
   window.setTimeout(() => {
-    mount(<BootError detail="Word did not respond. Close and reopen the task pane." />);
+    mount(
+      <ThemedShell>
+        <BootError detail="Word did not respond. Close and reopen the task pane." />
+      </ThemedShell>,
+    );
   }, 10000);
 }

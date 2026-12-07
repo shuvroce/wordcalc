@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_FORMAT } from "../engine";
 import { computeState, findOrphanedMeta } from "./compute";
+import { nextCopyName, planDuplicateNames } from "./dedupe";
 import { applyStore } from "./scan";
 import { emptyStore, parseStore, setCalcMeta, type Store } from "./store";
 import { calcTitle, parseCalcTitle, variableTag, variableTitle } from "./tags";
@@ -12,7 +13,7 @@ function variable(partial: Partial<VariableField> & { id: number; name: string; 
     id: partial.id,
     name: partial.name,
     text: partial.text,
-    tag: partial.tag ?? variableTag(partial.name),
+    tag: partial.tag ?? variableTag(),
     title: partial.title ?? variableTitle(partial.name),
     value: partial.value ?? parseVariableText(partial.text),
     needsTagRepair: partial.needsTagRepair ?? false,
@@ -192,6 +193,111 @@ describe("document state", () => {
     );
 
     expect(computeState(scan).state.calculations[0]?.display).toBe("$1,234.50");
+  });
+});
+
+describe("pasted copies", () => {
+  it("suffixes duplicate variable names", () => {
+    const scan = scanOf(
+      [
+        variable({ id: 1, name: "price", text: "10" }),
+        variable({ id: 2, name: "price", text: "10" }),
+        variable({ id: 3, name: "price", text: "10" }),
+      ],
+      [],
+    );
+
+    const changes = planDuplicateNames(scan);
+
+    expect(scan.variables.map((item) => item.name)).toEqual([
+      "price",
+      "price__2",
+      "price__3",
+    ]);
+    expect(changes).toHaveLength(2);
+  });
+
+  it("avoids names that already exist", () => {
+    const scan = scanOf(
+      [
+        variable({ id: 1, name: "price", text: "10" }),
+        variable({ id: 2, name: "price", text: "10" }),
+      ],
+      [calc({ id: 3, name: "price__2", expression: "1 + 1" })],
+    );
+
+    planDuplicateNames(scan);
+
+    expect(scan.variables[1]?.name).toBe("price__3");
+    expect(scan.calculations[0]?.name).toBe("price__2");
+  });
+
+  it("names unnamed copies of the same result", () => {
+    const scan = scanOf(
+      [],
+      [
+        calc({ id: 1, expression: "a * 2" }),
+        calc({ id: 2, expression: "a * 2" }),
+        calc({ id: 3, expression: "a * 2" }),
+      ],
+    );
+
+    planDuplicateNames(scan);
+
+    expect(scan.calculations.map((item) => item.name)).toEqual([
+      undefined,
+      "result__2",
+      "result__3",
+    ]);
+  });
+
+  it("uses the original result name for copied results", () => {
+    const scan = scanOf(
+      [],
+      [
+        calc({ id: 1, name: "total", expression: "a * 2" }),
+        calc({ id: 2, expression: "a * 2" }),
+      ],
+    );
+
+    planDuplicateNames(scan);
+
+    expect(scan.calculations[1]?.name).toBe("total__2");
+  });
+
+  it("keeps the original result format on copied results", () => {
+    const format = { ...DEFAULT_FORMAT, decimals: 2, prefix: "$" };
+    const scan = scanOf(
+      [],
+      [
+        calc({ id: 1, expression: "a * 2", format }),
+        calc({ id: 2, expression: "a * 2" }),
+      ],
+    );
+
+    planDuplicateNames(scan);
+
+    expect(scan.calculations[1]?.format.prefix).toBe("$");
+    expect(scan.calculations[1]?.format.decimals).toBe(2);
+  });
+
+  it("suffixes duplicate result names", () => {
+    const scan = scanOf(
+      [],
+      [
+        calc({ id: 1, name: "total", expression: "1" }),
+        calc({ id: 2, name: "TOTAL", expression: "2" }),
+      ],
+    );
+
+    planDuplicateNames(scan);
+
+    expect(scan.calculations[1]?.name).toBe("TOTAL__2");
+  });
+
+  it("truncates long names before adding a suffix", () => {
+    const base = "a".repeat(40);
+    expect(nextCopyName(base, new Set([base]))).toHaveLength(40);
   });
 });
 

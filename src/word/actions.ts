@@ -1,5 +1,6 @@
 import type { CalcFormat } from "../engine";
 import { computeState, findOrphanedMeta, type DocumentState } from "./compute";
+import { planDuplicateNames, type NameChange } from "./dedupe";
 import { applyStore, scanDocument } from "./scan";
 import {
   readStore,
@@ -7,6 +8,7 @@ import {
   setCalcMeta,
   writeStore,
   type CalcMeta,
+  type Store,
 } from "./store";
 import {
   calcTitle,
@@ -15,6 +17,7 @@ import {
   parseVariableTitle,
   normalizeExpression,
   renameInExpression,
+  VARIABLE_TAG,
   variableTag,
   variableTitle,
 } from "./tags";
@@ -28,6 +31,109 @@ export interface RepairSummary {
   repairedTags: number;
   adoptedFormulas: number;
   removedMetadata: number;
+}
+
+const VARIABLE_ACCENT = "#2B579A";
+const CALCULATION_ACCENT = "#2E7D32";
+const VARIABLE_HIGHLIGHT = "Turquoise";
+const CALCULATION_HIGHLIGHT = "Lime";
+
+let fieldsReset = false;
+
+function applyFieldHighlight(scan: ReturnType<typeof applyStore>, enabled: boolean): number {
+  let changed = 0;
+
+  for (const variable of scan.variables) {
+    const control = scan.controlsById.get(variable.id);
+    if (!control) continue;
+    try {
+      control.tag = VARIABLE_TAG;
+      control.title = variableTitle(variable.name);
+      control.appearance = Word.ContentControlAppearance.boundingBox;
+      control.color = VARIABLE_ACCENT;
+      control.font.highlightColor = enabled
+        ? VARIABLE_HIGHLIGHT
+        : (null as unknown as string);
+      changed += 1;
+    } catch {
+      // Styling is a visual nicety; never block the actual document action.
+    }
+  }
+
+  for (const calc of scan.calculations) {
+    const control = scan.controlsById.get(calc.id);
+    if (!control) continue;
+    const locked = control.cannotEdit;
+    try {
+      if (locked) control.cannotEdit = false;
+      control.tag = CALC_TAG;
+      control.appearance = Word.ContentControlAppearance.boundingBox;
+      control.color = CALCULATION_ACCENT;
+      control.font.highlightColor = enabled
+        ? CALCULATION_HIGHLIGHT
+        : (null as unknown as string);
+      changed += 1;
+    } catch {
+      // Styling is a visual nicety; never block the actual document action.
+    } finally {
+      if (locked) control.cannotEdit = true;
+    }
+  }
+
+  return changed;
+}
+
+/** Removes the old automatic tags/highlights the first time the pane opens. */
+function resetFields(scan: ReturnType<typeof applyStore>): void {
+  if (fieldsReset) return;
+  fieldsReset = true;
+  applyFieldHighlight(scan, false);
+}
+
+export async function setFieldHighlight(enabled: boolean): Promise<{ highlighted: number }> {
+  return Word.run(async (context) => {
+    const scan = await scanDocument(context);
+    const highlighted = applyFieldHighlight(scan, enabled);
+    await context.sync();
+    return { highlighted };
+  });
+}
+
+/** Writes the names chosen for pasted/duplicated fields back into the document. */
+function applyNameChanges(
+  scan: ReturnType<typeof applyStore>,
+  store: Store,
+  changes: readonly NameChange[],
+): number {
+  const calculations = new Map(scan.calculations.map((calc) => [calc.id, calc]));
+  let changed = 0;
+
+  for (const change of changes) {
+    const control = scan.controlsById.get(change.id);
+    if (change.kind === "variable") {
+      if (control) {
+        control.tag = VARIABLE_TAG;
+        control.title = variableTitle(change.newName);
+      }
+      changed += 1;
+      continue;
+    }
+
+    const calc = calculations.get(change.id);
+    if (!calc?.expression) continue;
+    if (control) {
+      control.tag = CALC_TAG;
+      control.title = calcTitle(calc.expression);
+    }
+    setCalcMeta(store, change.id, {
+      expression: calc.expression,
+      format: calc.format,
+      name: change.newName,
+    });
+    changed += 1;
+  }
+
+  return changed;
 }
 
 /** Writes text into a control; empty results clear it instead of inserting "". */
@@ -96,7 +202,13 @@ export async function getDocumentState(): Promise<DocumentState> {
   return Word.run(async (context) => {
     const store = await readStore(context);
     const scan = applyStore(await scanDocument(context), store);
-    return computeState(scan).state;
+    const renamed = applyNameChanges(scan, store, planDuplicateNames(scan));
+    const state = computeState(scan).state;
+    if (renamed > 0) {
+      writeStore(context, store);
+      await context.sync();
+    }
+    return state;
   });
 }
 
@@ -108,7 +220,9 @@ export async function recalculateDocument(): Promise<RecalcResult> {
   return Word.run(async (context) => {
     const store = await readStore(context);
     const scan = applyStore(await scanDocument(context), store);
+    const renamed = applyNameChanges(scan, store, planDuplicateNames(scan));
     const computed = computeState(scan);
+    resetFields(scan);
 
     let adopted = 0;
     for (const calc of scan.calculations) {
@@ -136,7 +250,7 @@ export async function recalculateDocument(): Promise<RecalcResult> {
       updated += 1;
     }
 
-    if (adopted > 0) writeStore(context, store);
+    if (adopted > 0 || renamed > 0) writeStore(context, store);
     await context.sync();
 
     return { ...computed.state, updated, adopted };
@@ -146,10 +260,9 @@ export async function recalculateDocument(): Promise<RecalcResult> {
 export async function insertVariable(name: string, value: string): Promise<number> {
   return Word.run(async (context) => {
     const control = (await caretRange(context)).insertContentControl();
-    control.tag = variableTag(name);
+    control.tag = variableTag();
     control.title = variableTitle(name);
     control.cannotEdit = false;
-    control.appearance = Word.ContentControlAppearance.boundingBox;
     writeText(control, value);
     await context.sync();
     await assertInBody(context, control);
@@ -167,7 +280,6 @@ export async function insertCalculation(input: {
     const control = (await caretRange(context)).insertContentControl();
     control.tag = CALC_TAG;
     control.title = calcTitle(expression);
-    control.appearance = Word.ContentControlAppearance.boundingBox;
     writeCalculationText(control, "");
     await context.sync();
     await assertInBody(context, control);
@@ -221,7 +333,7 @@ export async function renameVariable(
     const oldName = parseVariableTag(control.tag ?? "") ?? parseVariableTitle(control.title ?? "");
     if (!oldName) throw new Error("That field is not a WordCalc variable.");
 
-    control.tag = variableTag(newName);
+    control.tag = variableTag();
     control.title = variableTitle(newName);
 
     const store = await readStore(context);
@@ -322,7 +434,7 @@ export async function repairDocument(): Promise<RepairSummary> {
       const control = scan.controlsById.get(variable.id);
       if (!control) continue;
       if (variable.needsTagRepair || variable.title !== variableTitle(variable.name)) {
-        control.tag = variableTag(variable.name);
+        control.tag = variableTag();
         control.title = variableTitle(variable.name);
         repairedTags += 1;
       }

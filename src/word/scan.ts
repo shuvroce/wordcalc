@@ -1,12 +1,12 @@
 import { DEFAULT_FORMAT, type CalcFormat, type Scalar } from "../engine";
 import { getCalcMeta, type Store } from "./store";
 import {
-  CALC_TAG,
   isCalcTag,
+  isVariableTag,
   parseCalcTitle,
   parseVariableTag,
   parseVariableTitle,
-  VARIABLE_TAG_PREFIX,
+  VARIABLE_TAG,
 } from "./tags";
 import { parseVariableText } from "./values";
 
@@ -47,7 +47,7 @@ export interface ScanResult {
  */
 export async function scanDocument(context: Word.RequestContext): Promise<ScanResult> {
   const collection = context.document.body.contentControls;
-  collection.load("items/id,items/tag,items/title,items/text");
+  collection.load("items/id,items/tag,items/title,items/text,items/cannotEdit");
   await context.sync();
 
   const variables: VariableField[] = [];
@@ -64,7 +64,7 @@ export async function scanDocument(context: Word.RequestContext): Promise<ScanRe
     const taggedName = parseVariableTag(tag);
     const titledName = parseVariableTitle(title);
 
-    if (taggedName !== null || (tag === "" && titledName !== null)) {
+    if (isVariableTag(tag) || (tag === "" && titledName !== null)) {
       const name = taggedName ?? titledName ?? "";
       if (name === "") continue;
       controlsById.set(control.id, control);
@@ -75,7 +75,7 @@ export async function scanDocument(context: Word.RequestContext): Promise<ScanRe
         title,
         text,
         value: parseVariableText(text),
-        needsTagRepair: taggedName === null,
+        needsTagRepair: tag !== VARIABLE_TAG,
       });
       continue;
     }
@@ -131,5 +131,5 @@ export function variableNames(scan: ScanResult): string[] {
 }
 
 export function isWordCalcControl(tag: string): boolean {
-  return tag.startsWith(VARIABLE_TAG_PREFIX) || tag === CALC_TAG;
+  return isVariableTag(tag) || isCalcTag(tag);
 }

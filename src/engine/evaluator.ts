@@ -34,6 +34,21 @@ export function compareValues(left: Scalar, right: Scalar): number {
   return (left as number) - (right as number);
 }
 
+function bindVariable(context: EvalContext, variable: string, value: Scalar): EvalContext {
+  const target = variable.toUpperCase();
+  return {
+    ...context,
+    resolve: (name) => (name.toUpperCase() === target ? value : context.resolve(name)),
+  };
+}
+
+function requireVariable(node: Node, functionName: string): string {
+  if (node.kind !== "name") {
+    throw new CalcError("#VALUE!", `${functionName} needs a variable name first`);
+  }
+  return node.name;
+}
+
 function applyBinary(operator: BinaryOperator, left: Scalar, right: Scalar): Scalar {
   switch (operator) {
     case "+":
@@ -133,6 +148,70 @@ function evaluateCall(node: Extract<Node, { kind: "call" }>, context: EvalContex
       if (error instanceof CalcError) return evaluate(node.args[1], context);
       throw toCalcError(error);
     }
+  }
+
+  if (name === "SIGMA") {
+    if (node.args.length !== 4) {
+      throw new CalcError("#VALUE!", "SIGMA expects SIGMA(variable, start, end, expression)");
+    }
+    const variable = requireVariable(node.args[0], "SIGMA");
+    const start = Math.trunc(toNumber(evaluate(node.args[1], context), "SIGMA start"));
+    const end = Math.trunc(toNumber(evaluate(node.args[2], context), "SIGMA end"));
+    if (end >= start && end - start > 100000) {
+      throw new CalcError("#NUM!", "SIGMA range is too large");
+    }
+    let total = 0;
+    for (let index = start; index <= end; index += 1) {
+      total += toNumber(evaluate(node.args[3], bindVariable(context, variable, index)));
+    }
+    if (!Number.isFinite(total)) throw new CalcError("#NUM!");
+    return total;
+  }
+
+  if (name === "INTEGRAL") {
+    if (node.args.length !== 4) {
+      throw new CalcError(
+        "#VALUE!",
+        "INTEGRAL expects INTEGRAL(variable, lower, upper, expression)",
+      );
+    }
+    const variable = requireVariable(node.args[0], "INTEGRAL");
+    const lower = toNumber(evaluate(node.args[1], context), "INTEGRAL lower");
+    const upper = toNumber(evaluate(node.args[2], context), "INTEGRAL upper");
+    if (lower === upper) return 0;
+    const direction = upper < lower ? -1 : 1;
+    const from = Math.min(lower, upper);
+    const to = Math.max(lower, upper);
+    const steps = 1000;
+    const step = (to - from) / steps;
+    const integrand = (value: number) =>
+      toNumber(evaluate(node.args[3], bindVariable(context, variable, value)));
+    let total = integrand(from) + integrand(to);
+    for (let index = 1; index < steps; index += 1) {
+      total += integrand(from + index * step) * (index % 2 === 0 ? 2 : 4);
+    }
+    const result = direction * (step / 3) * total;
+    if (!Number.isFinite(result)) throw new CalcError("#NUM!");
+    return result;
+  }
+
+  if (name === "DERIVATIVE") {
+    if (node.args.length !== 2) {
+      throw new CalcError("#VALUE!", "DERIVATIVE expects DERIVATIVE(variable, expression)");
+    }
+    const variable = requireVariable(node.args[0], "DERIVATIVE");
+    const current = toNumber(context.resolve(variable), "DERIVATIVE point");
+    const step = Math.cbrt(Number.EPSILON) * Math.max(1, Math.abs(current));
+    const sample = (value: number) =>
+      toNumber(evaluate(node.args[1], bindVariable(context, variable, value)));
+    const result =
+      (sample(current - 2 * step) -
+        8 * sample(current - step) +
+        8 * sample(current + step) -
+        sample(current + 2 * step)) /
+      (12 * step);
+    if (!Number.isFinite(result)) throw new CalcError("#NUM!");
+    return result;
   }
 
   const args = node.args.map((arg) => evaluate(arg, context));

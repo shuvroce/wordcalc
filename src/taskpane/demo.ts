@@ -137,6 +137,7 @@ export function useDemoCalc(): WordCalcApi {
     doc: state,
     busy: false,
     autoRecalc: true,
+    highlightOn: false,
     notice,
     dismissNotice: () => setNotice(undefined),
     refresh: async () => undefined,
@@ -215,6 +216,9 @@ export function useDemoCalc(): WordCalcApi {
     },
     flatten: async () => {
       setNotice({ intent: "success", text: "In Word this would replace fields with plain text." });
+    },
+    toggleHighlight: async () => {
+      setNotice({ intent: "info", text: "Highlighting is only available inside Word." });
     },
   };
 }

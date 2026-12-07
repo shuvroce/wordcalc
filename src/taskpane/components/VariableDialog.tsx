@@ -53,16 +53,17 @@ export function VariableDialog({
 
   return (
     <Dialog open={open} onOpenChange={(_, data) => (data.open ? undefined : onDismiss())}>
-      <DialogSurface>
-        <DialogBody>
+      <DialogSurface className="wc-dialog-surface">
+        <DialogBody className="wc-dialog-body">
           <DialogTitle>{mode === "create" ? "New variable" : "Rename variable"}</DialogTitle>
           <form
+            className="wc-dialog-form"
             onSubmit={(event) => {
               event.preventDefault();
               submit();
             }}
           >
-            <DialogContent>
+            <DialogContent className="wc-dialog-content">
               <div className="wc-editor">
                 <Field
                   label="Name"
@@ -73,7 +74,7 @@ export function VariableDialog({
                   <Input
                     autoFocus
                     value={name}
-                    placeholder="subtotal"
+                    placeholder="length"
                     onChange={(_, data) => {
                       setName(data.value);
                       setTouched(true);
@@ -100,11 +101,11 @@ export function VariableDialog({
               </div>
             </DialogContent>
             <DialogActions>
-              <Button type="button" appearance="secondary" onClick={onDismiss}>
-                Cancel
-              </Button>
               <Button appearance="primary" type="submit" disabled={busy || nameError !== null}>
                 {mode === "create" ? "Insert" : "Rename"}
+              </Button>
+              <Button type="button" appearance="secondary" onClick={onDismiss}>
+                Cancel
               </Button>
             </DialogActions>
           </form>

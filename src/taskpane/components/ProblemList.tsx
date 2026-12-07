@@ -1,5 +1,5 @@
 import { Button, Tooltip } from "@fluentui/react-components";
-import { ArrowRightRegular } from "@fluentui/react-icons";
+import { ArrowRightRegular, CheckmarkCircleRegular, WarningRegular } from "@fluentui/react-icons";
 import type { Problem } from "../../word";
 
 interface ProblemListProps {
@@ -11,9 +11,11 @@ export function ProblemList({ problems, onReveal }: ProblemListProps) {
   if (problems.length === 0) {
     return (
       <div className="wc-empty">
-        Nothing to fix.
-        <br />
-        Missing names, duplicate variables and cycles will show up here.
+        <span className="wc-empty-icon wc-empty-icon--success" aria-hidden>
+          <CheckmarkCircleRegular />
+        </span>
+        <strong>Everything checks out</strong>
+        <span>Missing names, duplicate variables and cycles will show up here.</span>
       </div>
     );
   }
@@ -22,6 +24,9 @@ export function ProblemList({ problems, onReveal }: ProblemListProps) {
     <div className="wc-list">
       {problems.map((problem, index) => (
         <div className="wc-problem" key={`${problem.kind}-${problem.controlId ?? problem.label}-${index}`}>
+          <span className="wc-problem-icon" aria-hidden>
+            <WarningRegular />
+          </span>
           <div className="wc-problem-body">
             <div className="wc-problem-label">{problem.label}</div>
             <div className="wc-problem-message">{problem.message}</div>

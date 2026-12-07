@@ -5,6 +5,7 @@ import {
   ArrowRightRegular,
   DeleteRegular,
   EditRegular,
+  NumberSymbolRegular,
 } from "@fluentui/react-icons";
 import type { VariableView } from "../../word";
 
@@ -44,9 +45,11 @@ export function VariableList({
 
       {variables.length === 0 ? (
         <div className="wc-empty">
-          No variables yet.
-          <br />
-          Add one, type its value, then reference it from any calculation.
+          <span className="wc-empty-icon" aria-hidden>
+            <NumberSymbolRegular />
+          </span>
+          <strong>No variables yet</strong>
+          <span>Add a named value, then reference it from any calculation.</span>
         </div>
       ) : (
         <div className="wc-list">
@@ -97,7 +100,7 @@ function VariableRow({
         : "text";
 
   return (
-    <div className="wc-card">
+    <div className="wc-card wc-card--variable">
       <div className="wc-card-top">
         <span className="wc-card-name" title={variable.name}>
           {variable.name}

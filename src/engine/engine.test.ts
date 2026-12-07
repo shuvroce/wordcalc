@@ -71,6 +71,19 @@ describe("arithmetic", () => {
     expect(evaluate("1.5e3")).toBe(1500);
     expect(evaluate("2E-2")).toBe(0.02);
   });
+
+  it("accepts natural math symbols as operators", () => {
+    expect(evaluate("2 \u00d7 3")).toBe(6);
+    expect(evaluate("8 \u00f7 2")).toBe(4);
+    expect(evaluate("5 \u2212 2")).toBe(3);
+    expect(evaluate("1 \u2264 2")).toBe(true);
+    expect(evaluate("2 \u2265 2")).toBe(true);
+    expect(evaluate("2 \u2260 3")).toBe(true);
+  });
+
+  it("leaves natural symbols inside strings untouched", () => {
+    expect(evaluate('"2 \u00d7 3"')).toBe("2 \u00d7 3");
+  });
 });
 
 describe("functions", () => {
@@ -133,6 +146,48 @@ describe("functions", () => {
   it("rejects wrong argument counts", () => {
     expect(errorOf("ROUND()")).toBe("#VALUE!");
     expect(errorOf("LEN(1, 2)")).toBe("#VALUE!");
+  });
+});
+
+describe("math and calculus functions", () => {
+  it("computes roots and logarithms", () => {
+    expect(evaluate("SQRT(9)")).toBe(3);
+    expect(evaluate("ROOT(3, 27)")).toBeCloseTo(3, 10);
+    expect(evaluate("ROOT(3, -8)")).toBeCloseTo(-2, 10);
+    expect(evaluate("LN(1)")).toBe(0);
+    expect(evaluate("LOG(100)")).toBeCloseTo(2, 10);
+    expect(evaluate("LOG(8, 2)")).toBeCloseTo(3, 10);
+    expect(errorOf("ROOT(2, -4)")).toBe("#NUM!");
+    expect(errorOf("LN(0)")).toBe("#NUM!");
+    expect(errorOf("LOG(8, 1)")).toBe("#DIV/0!");
+  });
+
+  it("computes trigonometry in radians", () => {
+    expect(evaluate("SIN(0)")).toBeCloseTo(0, 10);
+    expect(evaluate("COS(0)")).toBe(1);
+    expect(evaluate("TAN(0)")).toBe(0);
+    expect(evaluate("ASIN(1)")).toBeCloseTo(Math.PI / 2, 10);
+    expect(evaluate("ACOS(0)")).toBeCloseTo(Math.PI / 2, 10);
+    expect(evaluate("ATAN(1)")).toBeCloseTo(Math.PI / 4, 10);
+    expect(errorOf("ASIN(2)")).toBe("#NUM!");
+  });
+
+  it("sums an expression over a range", () => {
+    expect(evaluate("SIGMA(i, 1, 4, i)")).toBe(10);
+    expect(evaluate("SIGMA(i, 1, 4, i^2)")).toBe(30);
+    expect(evaluate("SIGMA(i, 4, 1, i)")).toBe(0);
+  });
+
+  it("approximates integrals", () => {
+    expect(evaluate("INTEGRAL(x, 0, 1, x^2)")).toBeCloseTo(1 / 3, 6);
+    expect(evaluate("INTEGRAL(x, 0, 1, x)")).toBeCloseTo(0.5, 6);
+    expect(evaluate("INTEGRAL(x, 1, 0, x)")).toBeCloseTo(-0.5, 6);
+  });
+
+  it("approximates derivatives at the current value", () => {
+    expect(evaluate("DERIVATIVE(x, x^2)", { x: 3 })).toBeCloseTo(6, 4);
+    expect(evaluate("DERIVATIVE(x, SIN(x))", { x: 0 })).toBeCloseTo(1, 4);
+    expect(errorOf("DERIVATIVE(x, x^2)")).toBe("#NAME?");
   });
 });
 
