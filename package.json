@@ -1,46 +1,25 @@
 {
   "name": "wordcalc",
-  "version": "1.1.0",
+  "version": "1.9.2",
   "private": true,
   "type": "module",
-  "description": "Inline variables and calculation fields for Microsoft Word",
+  "description": "Native Windows COM add-in for inline variables and calculations in Microsoft Word",
   "engines": {
     "node": ">=20"
   },
   "scripts": {
-    "dev": "node scripts/build-manifest.mjs --dev && vite",
-    "start": "npm run dev",
-    "build": "node scripts/build-manifest.mjs && tsc --noEmit && vite build",
-    "preview": "vite preview",
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "typecheck": "tsc --noEmit",
-    "icons": "node scripts/generate-icons.mjs",
-    "manifest": "node scripts/build-manifest.mjs",
-    "package": "node scripts/build-manifest.mjs && node scripts/package-addin.mjs",
-    "sideload": "node scripts/sideload.mjs",
-    "unsideload": "node scripts/unsideload.mjs"
-  },
-  "dependencies": {
-    "@fluentui/react-components": "^9.54.0",
-    "@fluentui/react-icons": "^2.0.245",
-    "mathlive": "^0.111.4",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "build": "pwsh -NoProfile -File native/build.ps1",
+    "package": "npm run build",
+    "package:native": "npm run build",
+    "test": "esbuild src/tests.ts --bundle --platform=node --outfile=release/native-build/tests.cjs && node --test release/native-build/tests.cjs",
+    "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
-    "@types/office-js": "^1.0.500",
-    "@types/react": "^18.3.12",
-    "@types/react-dom": "^18.3.1",
-    "@vitejs/plugin-react": "^4.3.4",
-    "office-addin-dev-certs": "^1.13.5",
-    "typescript": "^5.7.2",
-    "vite": "^6.0.5",
-    "vitest": "^3.2.7"
+    "@types/node": "26.6.11",
+    "esbuild": "0.25.12",
+    "typescript": "5.9.3"
   },
   "allowScripts": {
-    "esbuild@0.25.12": true,
-    "esbuild@0.21.5": true
+    "esbuild@0.25.12": true
   }
 }

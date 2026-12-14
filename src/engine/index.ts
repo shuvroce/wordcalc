@@ -3,7 +3,6 @@ export type { Scalar } from "./types";
 export { tokenize } from "./tokenizer";
 export {
   parse,
-  collectFunctions,
   collectNames,
   type Node,
   type BinaryOperator,
@@ -20,11 +19,9 @@ export {
 } from "./functions";
 export {
   DEFAULT_FORMAT,
-  DATE_PATTERNS,
   formatValue,
   formatDate,
   parseFormat,
-  isDefaultFormat,
   type CalcFormat,
 } from "./format";
 export {

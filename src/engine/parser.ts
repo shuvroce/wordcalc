@@ -244,24 +244,3 @@ export function collectNames(node: Node, into: string[] = []): string[] {
   }
   return into;
 }
-
-/** Collects every function called by a formula, uppercased. */
-export function collectFunctions(node: Node, into: string[] = []): string[] {
-  switch (node.kind) {
-    case "unary":
-    case "percent":
-      collectFunctions(node.operand, into);
-      break;
-    case "binary":
-      collectFunctions(node.left, into);
-      collectFunctions(node.right, into);
-      break;
-    case "call":
-      into.push(node.name.toUpperCase());
-      for (const arg of node.args) collectFunctions(arg, into);
-      break;
-    default:
-      break;
-  }
-  return into;
-}

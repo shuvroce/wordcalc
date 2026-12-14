@@ -1,30 +1,23 @@
-import { describe, expect, it } from "vitest";
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
 import { DEFAULT_FORMAT } from "../engine";
-import { computeState, findOrphanedMeta } from "./compute";
+import { computeState } from "./compute";
 import { nextCopyName, planDuplicateNames } from "./dedupe";
-import { applyStore } from "./scan";
-import { emptyStore, parseStore, setCalcMeta, type Store } from "./store";
-import { calcTitle, parseCalcTitle, variableTag, variableTitle } from "./tags";
 import { parseVariableText } from "./values";
-import type { CalcField, ScanResult, VariableField } from "./scan";
+import type { CalcField, ScanResult, VariableField } from "./fields";
 
-function variable(partial: Partial<VariableField> & { id: number; name: string; text: string }): VariableField {
+function variable(partial: Partial<VariableField> & { id: string; name: string; text: string }): VariableField {
   return {
     id: partial.id,
     name: partial.name,
     text: partial.text,
-    tag: partial.tag ?? variableTag(),
-    title: partial.title ?? variableTitle(partial.name),
     value: partial.value ?? parseVariableText(partial.text),
-    needsTagRepair: partial.needsTagRepair ?? false,
   };
 }
 
-function calc(partial: Partial<CalcField> & { id: number }): CalcField {
+function calc(partial: Partial<CalcField> & { id: string }): CalcField {
   return {
     id: partial.id,
-    tag: partial.tag ?? "wc1:c",
-    title: partial.title ?? "",
     text: partial.text ?? "",
     expression: partial.expression ?? null,
     name: partial.name,
@@ -34,88 +27,38 @@ function calc(partial: Partial<CalcField> & { id: number }): CalcField {
 }
 
 function scanOf(variables: VariableField[], calculations: CalcField[]): ScanResult {
-  return { variables, calculations, controlsById: new Map() };
+  return { variables, calculations };
 }
 
 describe("variable text", () => {
   it("treats blank as zero", () => {
-    expect(parseVariableText("")).toBe(0);
-    expect(parseVariableText("   ")).toBe(0);
+    assert.equal(parseVariableText(""), 0);
+    assert.equal(parseVariableText("   "), 0);
   });
 
   it("reads numbers, including thousands separators", () => {
-    expect(parseVariableText("42")).toBe(42);
-    expect(parseVariableText("-3.5")).toBe(-3.5);
-    expect(parseVariableText("1,234.50")).toBe(1234.5);
-    expect(parseVariableText("1.5e3")).toBe(1500);
+    assert.equal(parseVariableText("42"), 42);
+    assert.equal(parseVariableText("-3.5"), -3.5);
+    assert.equal(parseVariableText("1,234.50"), 1234.5);
+    assert.equal(parseVariableText("1.5e3"), 1500);
   });
 
   it("reads booleans and leaves other text alone", () => {
-    expect(parseVariableText("true")).toBe(true);
-    expect(parseVariableText("FALSE")).toBe(false);
-    expect(parseVariableText("hello")).toBe("hello");
-    expect(parseVariableText("12 apples")).toBe("12 apples");
-    expect(parseVariableText("1,23")).toBe("1,23");
-  });
-});
-
-describe("store", () => {
-  it("round-trips calculation metadata", () => {
-    const store = emptyStore();
-    setCalcMeta(store, 12, {
-      expression: "a + 1",
-      name: "total",
-      format: { ...DEFAULT_FORMAT, decimals: 2 },
-    });
-
-    const parsed = parseStore(JSON.stringify(store));
-    expect(parsed.calcs["12"]?.expression).toBe("a + 1");
-    expect(parsed.calcs["12"]?.name).toBe("total");
-    expect(parsed.calcs["12"]?.format.decimals).toBe(2);
-  });
-
-  it("survives corrupt or missing data", () => {
-    expect(parseStore("not json").calcs).toEqual({});
-    expect(parseStore(undefined).calcs).toEqual({});
-    expect(parseStore(JSON.stringify({ calcs: { 1: { expression: 5 } } })).calcs).toEqual({});
-  });
-});
-
-describe("title fallback", () => {
-  it("round-trips a formula through the title", () => {
-    expect(parseCalcTitle(calcTitle("a + b"))).toBe("a + b");
-    expect(parseCalcTitle("plain title")).toBeNull();
-    expect(parseCalcTitle("=")).toBeNull();
-  });
-
-  it("adopts a formula from the title when metadata is gone", () => {
-    const scan = scanOf(
-      [variable({ id: 1, name: "a", text: "2" })],
-      [calc({ id: 2, title: "= a * 3", text: "6" })],
-    );
-
-    const applied = applyStore(scan, emptyStore());
-    expect(applied.calculations[0]?.expression).toBe("a * 3");
-    expect(applied.calculations[0]?.hasMeta).toBe(false);
-  });
-
-  it("prefers stored metadata over the title", () => {
-    const store = emptyStore();
-    setCalcMeta(store, 2, { expression: "a * 4", format: { ...DEFAULT_FORMAT } });
-    const scan = scanOf([], [calc({ id: 2, title: "= a * 3" })]);
-
-    expect(applyStore(scan, store).calculations[0]?.expression).toBe("a * 4");
-    expect(applyStore(scan, store).calculations[0]?.hasMeta).toBe(true);
+    assert.equal(parseVariableText("true"), true);
+    assert.equal(parseVariableText("FALSE"), false);
+    assert.equal(parseVariableText("hello"), "hello");
+    assert.equal(parseVariableText("12 apples"), "12 apples");
+    assert.equal(parseVariableText("1,23"), "1,23");
   });
 });
 
 describe("document state", () => {
-  it("computes values and marks stale fields", () => {
+  it("matches an up-to-date field", () => {
     const scan = scanOf(
-      [variable({ id: 1, name: "price", text: "10" })],
+      [variable({ id: "1", name: "price", text: "10" })],
       [
         calc({
-          id: 2,
+          id: "2",
           expression: "price * 1.5",
           text: "15",
           hasMeta: true,
@@ -123,67 +66,67 @@ describe("document state", () => {
       ],
     );
 
-    const { state, stale } = computeState(scan);
-    expect(state.calculations[0]?.display).toBe("15");
-    expect(stale).toEqual([]);
+    const state = computeState(scan);
+    assert.equal(state.calculations[0]?.display, "15");
+    assert.equal(state.calculations[0].display, scan.calculations[0].text);
   });
 
   it("detects a field that needs updating", () => {
     const scan = scanOf(
-      [variable({ id: 1, name: "price", text: "20" })],
-      [calc({ id: 2, expression: "price * 1.5", text: "15", hasMeta: true })],
+      [variable({ id: "1", name: "price", text: "20" })],
+      [calc({ id: "2", expression: "price * 1.5", text: "15", hasMeta: true })],
     );
 
-    const { state, stale } = computeState(scan);
-    expect(state.calculations[0]?.display).toBe("30");
-    expect(stale).toEqual([2]);
+    const state = computeState(scan);
+    assert.equal(state.calculations[0]?.display, "30");
+    assert.notEqual(state.calculations[0].display, scan.calculations[0].text);
   });
 
   it("reports duplicate variable names and uses the first", () => {
     const scan = scanOf(
       [
-        variable({ id: 1, name: "rate", text: "5" }),
-        variable({ id: 2, name: "RATE", text: "9" }),
+        variable({ id: "1", name: "rate", text: "5" }),
+        variable({ id: "2", name: "RATE", text: "9" }),
       ],
-      [calc({ id: 3, expression: "rate * 2", text: "", hasMeta: true })],
+      [calc({ id: "3", expression: "rate * 2", text: "", hasMeta: true })],
     );
 
-    const { state } = computeState(scan);
-    expect(state.calculations[0]?.display).toBe("10");
-    expect(state.problems.some((problem) => problem.kind === "duplicate")).toBe(true);
+    const state = computeState(scan);
+    assert.equal(state.calculations[0]?.display, "10");
+    assert.equal(state.problems.some((problem) => problem.kind === "duplicate"), true);
   });
 
   it("surfaces unknown names and cycles as problems", () => {
     const scan = scanOf(
       [],
       [
-        calc({ id: 1, expression: "ghost", text: "", hasMeta: true }),
-        calc({ id: 2, name: "a", expression: "b", text: "", hasMeta: true }),
-        calc({ id: 3, name: "b", expression: "a", text: "", hasMeta: true }),
+        calc({ id: "1", expression: "ghost", text: "", hasMeta: true }),
+        calc({ id: "2", name: "a", expression: "b", text: "", hasMeta: true }),
+        calc({ id: "3", name: "b", expression: "a", text: "", hasMeta: true }),
       ],
     );
 
-    const { state } = computeState(scan);
-    expect(state.calculations[0]?.error?.code).toBe("#NAME?");
-    expect(state.calculations[1]?.error?.code).toBe("#CYCLE!");
-    expect(state.problems.filter((problem) => problem.kind === "error")).toHaveLength(3);
+    const state = computeState(scan);
+    assert.equal(state.calculations[0]?.display, "#NAME?");
+    assert.equal(state.calculations[1]?.display, "#CYCLE!");
+    assert.equal(state.problems.filter((problem) => problem.kind === "error").length, 3);
   });
 
   it("does not rewrite a field whose formula is missing", () => {
-    const scan = scanOf([], [calc({ id: 1, title: "no formula", text: "123" })]);
-    const { state, stale } = computeState(scan);
+    const scan = scanOf([], [calc({ id: "1", text: "123" })]);
+    const state = computeState(scan);
 
-    expect(state.calculations[0]?.display).toBe("123");
-    expect(stale).toEqual([]);
-    expect(state.problems[0]?.kind).toBe("missing-formula");
+    assert.equal(state.calculations[0]?.display, "123");
+    assert.equal(state.calculations[0].display, scan.calculations[0].text);
+    assert.equal(state.problems[0]?.kind, "missing-formula");
   });
 
   it("applies display formats", () => {
     const scan = scanOf(
-      [variable({ id: 1, name: "n", text: "1234.5" })],
+      [variable({ id: "1", name: "n", text: "1234.5" })],
       [
         calc({
-          id: 2,
+          id: "2",
           expression: "n",
           text: "",
           hasMeta: true,
@@ -192,62 +135,79 @@ describe("document state", () => {
       ],
     );
 
-    expect(computeState(scan).state.calculations[0]?.display).toBe("$1,234.50");
+    assert.equal(computeState(scan).calculations[0]?.display, "$1,234.50");
   });
 });
 
 describe("pasted copies", () => {
-  it("suffixes duplicate variable names", () => {
+  it("prefixes duplicate variable names", () => {
     const scan = scanOf(
       [
-        variable({ id: 1, name: "price", text: "10" }),
-        variable({ id: 2, name: "price", text: "10" }),
-        variable({ id: 3, name: "price", text: "10" }),
+        variable({ id: "1", name: "price", text: "10" }),
+        variable({ id: "2", name: "price", text: "10" }),
+        variable({ id: "3", name: "price", text: "10" }),
       ],
       [],
     );
 
     const changes = planDuplicateNames(scan);
 
-    expect(scan.variables.map((item) => item.name)).toEqual([
+    assert.deepEqual(scan.variables.map((item) => item.name), [
       "price",
-      "price__2",
-      "price__3",
+      "2__price",
+      "3__price",
     ]);
-    expect(changes).toHaveLength(2);
+    assert.equal(changes.length, 2);
+  });
+
+  it("avoids stacked copy numbers and keeps old suffix references intact", () => {
+    const scan = scanOf([
+      variable({ id: "1", name: "price__2", text: "8" }),
+      variable({ id: "2", name: "2__price", text: "5" }),
+      variable({ id: "3", name: "2__price", text: "3" }),
+    ], [
+      calc({ id: "4", name: "2__sum", expression: "price__2 + 2__price" }),
+      calc({ id: "5", expression: "2__sum + 3__price" }),
+    ]);
+    planDuplicateNames(scan);
+    assert.deepEqual(scan.variables.map(v => v.name), ["price__2", "2__price", "3__price"]);
+    assert.equal(computeState(scan).calculations[1].display, "16");
+    assert.deepEqual(planDuplicateNames(scan), []);
+    assert.equal(nextCopyName("price__2", new Set(["2__price"])), "3__price");
+    assert.equal(nextCopyName("tax_2026", new Set()), "2__tax_2026");
   });
 
   it("avoids names that already exist", () => {
     const scan = scanOf(
       [
-        variable({ id: 1, name: "price", text: "10" }),
-        variable({ id: 2, name: "price", text: "10" }),
+        variable({ id: "1", name: "price", text: "10" }),
+        variable({ id: "2", name: "price", text: "10" }),
       ],
-      [calc({ id: 3, name: "price__2", expression: "1 + 1" })],
+      [calc({ id: "3", name: "2__price", expression: "1 + 1" })],
     );
 
     planDuplicateNames(scan);
 
-    expect(scan.variables[1]?.name).toBe("price__3");
-    expect(scan.calculations[0]?.name).toBe("price__2");
+    assert.equal(scan.variables[1]?.name, "3__price");
+    assert.equal(scan.calculations[0]?.name, "2__price");
   });
 
   it("names unnamed copies of the same result", () => {
     const scan = scanOf(
       [],
       [
-        calc({ id: 1, expression: "a * 2" }),
-        calc({ id: 2, expression: "a * 2" }),
-        calc({ id: 3, expression: "a * 2" }),
+        calc({ id: "1", expression: "a * 2" }),
+        calc({ id: "2", expression: "a * 2" }),
+        calc({ id: "3", expression: "a * 2" }),
       ],
     );
 
     planDuplicateNames(scan);
 
-    expect(scan.calculations.map((item) => item.name)).toEqual([
+    assert.deepEqual(scan.calculations.map((item) => item.name), [
       undefined,
-      "result__2",
-      "result__3",
+      "2__result",
+      "3__result",
     ]);
   });
 
@@ -255,14 +215,14 @@ describe("pasted copies", () => {
     const scan = scanOf(
       [],
       [
-        calc({ id: 1, name: "total", expression: "a * 2" }),
-        calc({ id: 2, expression: "a * 2" }),
+        calc({ id: "1", name: "total", expression: "a * 2" }),
+        calc({ id: "2", expression: "a * 2" }),
       ],
     );
 
     planDuplicateNames(scan);
 
-    expect(scan.calculations[1]?.name).toBe("total__2");
+    assert.equal(scan.calculations[1]?.name, "2__total");
   });
 
   it("keeps the original result format on copied results", () => {
@@ -270,44 +230,33 @@ describe("pasted copies", () => {
     const scan = scanOf(
       [],
       [
-        calc({ id: 1, expression: "a * 2", format }),
-        calc({ id: 2, expression: "a * 2" }),
+        calc({ id: "1", expression: "a * 2", format }),
+        calc({ id: "2", expression: "a * 2" }),
       ],
     );
 
     planDuplicateNames(scan);
 
-    expect(scan.calculations[1]?.format.prefix).toBe("$");
-    expect(scan.calculations[1]?.format.decimals).toBe(2);
+    assert.equal(scan.calculations[1]?.format.prefix, "$");
+    assert.equal(scan.calculations[1]?.format.decimals, 2);
   });
 
-  it("suffixes duplicate result names", () => {
+  it("prefixes duplicate result names", () => {
     const scan = scanOf(
       [],
       [
-        calc({ id: 1, name: "total", expression: "1" }),
-        calc({ id: 2, name: "TOTAL", expression: "2" }),
+        calc({ id: "1", name: "total", expression: "1" }),
+        calc({ id: "2", name: "TOTAL", expression: "2" }),
       ],
     );
 
     planDuplicateNames(scan);
 
-    expect(scan.calculations[1]?.name).toBe("TOTAL__2");
+    assert.equal(scan.calculations[1]?.name, "2__TOTAL");
   });
 
-  it("truncates long names before adding a suffix", () => {
+  it("truncates long names to fit their copy prefix", () => {
     const base = "a".repeat(40);
-    expect(nextCopyName(base, new Set([base]))).toHaveLength(40);
-  });
-});
-
-describe("orphaned metadata", () => {
-  it("lists stored entries whose controls are gone", () => {
-    const store: Store = emptyStore();
-    setCalcMeta(store, 1, { expression: "a", format: { ...DEFAULT_FORMAT } });
-    setCalcMeta(store, 2, { expression: "b", format: { ...DEFAULT_FORMAT } });
-
-    const scan = scanOf([], [calc({ id: 2, expression: "b", hasMeta: true })]);
-    expect(findOrphanedMeta(scan, store)).toEqual(["1"]);
+    assert.equal(nextCopyName(base, new Set([base])).length, 40);
   });
 });

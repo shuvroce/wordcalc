@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
 import {
   CalcError,
   DEFAULT_FORMAT,
@@ -12,7 +13,12 @@ import {
   serialToDateParts,
   type Scalar,
 } from "./index";
-import { normalizeExpression, renameInExpression, validateName } from "../word/tags";
+import { normalizeExpression, renameInExpression, validateName } from "../word/names";
+
+function assertClose(actual: Scalar | undefined, expected: number, digits = 2) {
+  assert.equal(typeof actual, "number");
+  assert.ok(Math.abs(Number(actual) - expected) < 0.5 * 10 ** -digits, `Expected ${actual} to be close to ${expected}`);
+}
 
 function evaluate(source: string, variables: Record<string, Scalar> = {}): Scalar {
   const lookup = new Map(Object.entries(variables).map(([key, value]) => [key.toLowerCase(), value]));
@@ -36,180 +42,180 @@ function errorOf(source: string, variables: Record<string, Scalar> = {}): string
 
 describe("arithmetic", () => {
   it("respects operator precedence", () => {
-    expect(evaluate("2 + 3 * 4")).toBe(14);
-    expect(evaluate("(2 + 3) * 4")).toBe(20);
-    expect(evaluate("10 - 2 - 3")).toBe(5);
-    expect(evaluate("2 ^ 3 ^ 2")).toBe(64);
+    assert.equal(evaluate("2 + 3 * 4"), 14);
+    assert.equal(evaluate("(2 + 3) * 4"), 20);
+    assert.equal(evaluate("10 - 2 - 3"), 5);
+    assert.equal(evaluate("2 ^ 3 ^ 2"), 64);
   });
 
   it("binds unary minus tighter than power, like Excel", () => {
-    expect(evaluate("-2^2")).toBe(4);
-    expect(evaluate("2^-2")).toBe(0.25);
+    assert.equal(evaluate("-2^2"), 4);
+    assert.equal(evaluate("2^-2"), 0.25);
   });
 
   it("supports postfix percent", () => {
-    expect(evaluate("50%")).toBe(0.5);
-    expect(evaluate("200 * 10%")).toBe(20);
-    expect(evaluate("5%%")).toBeCloseTo(0.0005, 10);
+    assert.equal(evaluate("50%"), 0.5);
+    assert.equal(evaluate("200 * 10%"), 20);
+    assertClose(evaluate("5%%"), 0.0005, 10);
   });
 
   it("concatenates with ampersand", () => {
-    expect(evaluate('"Total: " & 12.5')).toBe("Total: 12.5");
-    expect(evaluate('1 & 2')).toBe("12");
+    assert.equal(evaluate('"Total: " & 12.5'), "Total: 12.5");
+    assert.equal(evaluate('1 & 2'), "12");
   });
 
   it("compares numbers, text and booleans", () => {
-    expect(evaluate("1 < 2")).toBe(true);
-    expect(evaluate('"a" = "A"')).toBe(true);
-    expect(evaluate("1 < 1")).toBe(false);
-    expect(evaluate('"b" > 5')).toBe(true);
-    expect(evaluate("TRUE > 1")).toBe(true);
-    expect(evaluate("2 <> 2")).toBe(false);
+    assert.equal(evaluate("1 < 2"), true);
+    assert.equal(evaluate('"a" = "A"'), true);
+    assert.equal(evaluate("1 < 1"), false);
+    assert.equal(evaluate('"b" > 5'), true);
+    assert.equal(evaluate("TRUE > 1"), true);
+    assert.equal(evaluate("2 <> 2"), false);
   });
 
   it("reads numbers written in scientific notation", () => {
-    expect(evaluate("1.5e3")).toBe(1500);
-    expect(evaluate("2E-2")).toBe(0.02);
+    assert.equal(evaluate("1.5e3"), 1500);
+    assert.equal(evaluate("2E-2"), 0.02);
   });
 
   it("accepts natural math symbols as operators", () => {
-    expect(evaluate("2 \u00d7 3")).toBe(6);
-    expect(evaluate("8 \u00f7 2")).toBe(4);
-    expect(evaluate("5 \u2212 2")).toBe(3);
-    expect(evaluate("1 \u2264 2")).toBe(true);
-    expect(evaluate("2 \u2265 2")).toBe(true);
-    expect(evaluate("2 \u2260 3")).toBe(true);
+    assert.equal(evaluate("2 \u00d7 3"), 6);
+    assert.equal(evaluate("8 \u00f7 2"), 4);
+    assert.equal(evaluate("5 \u2212 2"), 3);
+    assert.equal(evaluate("1 \u2264 2"), true);
+    assert.equal(evaluate("2 \u2265 2"), true);
+    assert.equal(evaluate("2 \u2260 3"), true);
   });
 
   it("leaves natural symbols inside strings untouched", () => {
-    expect(evaluate('"2 \u00d7 3"')).toBe("2 \u00d7 3");
+    assert.equal(evaluate('"2 \u00d7 3"'), "2 \u00d7 3");
   });
 });
 
 describe("functions", () => {
   it("aggregates", () => {
-    expect(evaluate("SUM(1, 2, 3)")).toBe(6);
-    expect(evaluate("PRODUCT(2, 3, 4)")).toBe(24);
-    expect(evaluate("AVERAGE(2, 4, 6)")).toBe(4);
-    expect(evaluate("MIN(3, 1, 2)")).toBe(1);
-    expect(evaluate("MAX(3, 1, 2)")).toBe(3);
-    expect(evaluate("COUNT(1, \"x\", 2)")).toBe(2);
+    assert.equal(evaluate("SUM(1, 2, 3)"), 6);
+    assert.equal(evaluate("PRODUCT(2, 3, 4)"), 24);
+    assert.equal(evaluate("AVERAGE(2, 4, 6)"), 4);
+    assert.equal(evaluate("MIN(3, 1, 2)"), 1);
+    assert.equal(evaluate("MAX(3, 1, 2)"), 3);
+    assert.equal(evaluate("COUNT(1, \"x\", 2)"), 2);
   });
 
   it("rounds half away from zero", () => {
-    expect(evaluate("ROUND(2.5, 0)")).toBe(3);
-    expect(evaluate("ROUND(-2.5, 0)")).toBe(-3);
-    expect(evaluate("ROUND(1.005, 2)")).toBe(1.01);
-    expect(evaluate("ROUND(1234, -2)")).toBe(1200);
-    expect(evaluate("ROUNDUP(-2.1, 0)")).toBe(-3);
-    expect(evaluate("ROUNDDOWN(-2.9, 0)")).toBe(-2);
+    assert.equal(evaluate("ROUND(2.5, 0)"), 3);
+    assert.equal(evaluate("ROUND(-2.5, 0)"), -3);
+    assert.equal(evaluate("ROUND(1.005, 2)"), 1.01);
+    assert.equal(evaluate("ROUND(1234, -2)"), 1200);
+    assert.equal(evaluate("ROUNDUP(-2.1, 0)"), -3);
+    assert.equal(evaluate("ROUNDDOWN(-2.9, 0)"), -2);
   });
 
   it("follows Excel's MOD sign rule", () => {
-    expect(evaluate("MOD(10, 3)")).toBe(1);
-    expect(evaluate("MOD(-10, 3)")).toBe(2);
-    expect(evaluate("MOD(10, -3)")).toBe(-2);
-    expect(errorOf("MOD(1, 0)")).toBe("#DIV/0!");
+    assert.equal(evaluate("MOD(10, 3)"), 1);
+    assert.equal(evaluate("MOD(-10, 3)"), 2);
+    assert.equal(evaluate("MOD(10, -3)"), -2);
+    assert.equal(errorOf("MOD(1, 0)"), "#DIV/0!");
   });
 
   it("evaluates IF lazily", () => {
-    expect(evaluate("IF(TRUE, 1, 1/0)")).toBe(1);
-    expect(evaluate("IF(FALSE, 1/0, 2)")).toBe(2);
-    expect(evaluate("IF(1 > 2, 1)")).toBe(false);
-    expect(errorOf("IF(TRUE, 1/0, 2)")).toBe("#DIV/0!");
+    assert.equal(evaluate("IF(TRUE, 1, 1/0)"), 1);
+    assert.equal(evaluate("IF(FALSE, 1/0, 2)"), 2);
+    assert.equal(evaluate("IF(1 > 2, 1)"), false);
+    assert.equal(errorOf("IF(TRUE, 1/0, 2)"), "#DIV/0!");
   });
 
   it("catches errors with IFERROR", () => {
-    expect(evaluate("IFERROR(1/0, 7)")).toBe(7);
-    expect(evaluate("IFERROR(10/2, 7)")).toBe(5);
-    expect(evaluate('IFERROR(unknown_name, "n/a")')).toBe("n/a");
+    assert.equal(evaluate("IFERROR(1/0, 7)"), 7);
+    assert.equal(evaluate("IFERROR(10/2, 7)"), 5);
+    assert.equal(evaluate('IFERROR(unknown_name, "n/a")'), "n/a");
   });
 
   it("handles text functions", () => {
-    expect(evaluate('LEFT("abcdef", 3)')).toBe("abc");
-    expect(evaluate('RIGHT("abcdef", 2)')).toBe("ef");
-    expect(evaluate('MID("abcdef", 2, 3)')).toBe("bcd");
-    expect(evaluate('LEN("hello")')).toBe(5);
-    expect(evaluate('UPPER("abc")')).toBe("ABC");
-    expect(evaluate('TRIM("  a   b  ")')).toBe("a b");
-    expect(evaluate('CONCAT("a", 1, TRUE)')).toBe("a1TRUE");
+    assert.equal(evaluate('LEFT("abcdef", 3)'), "abc");
+    assert.equal(evaluate('RIGHT("abcdef", 2)'), "ef");
+    assert.equal(evaluate('MID("abcdef", 2, 3)'), "bcd");
+    assert.equal(evaluate('LEN("hello")'), 5);
+    assert.equal(evaluate('UPPER("abc")'), "ABC");
+    assert.equal(evaluate('TRIM("  a   b  ")'), "a b");
+    assert.equal(evaluate('CONCAT("a", 1, TRUE)'), "a1TRUE");
   });
 
   it("handles date functions", () => {
-    expect(evaluate("DATE(2024, 1, 15)")).toBe(dateToSerial(2024, 1, 15));
-    expect(evaluate("YEAR(DATE(2024, 1, 15))")).toBe(2024);
-    expect(evaluate("MONTH(DATE(2024, 1, 15))")).toBe(1);
-    expect(evaluate("DAY(DATE(2024, 1, 15))")).toBe(15);
-    expect(evaluate("DATE(2024, 13, 1)")).toBe(dateToSerial(2025, 1, 1));
+    assert.equal(evaluate("DATE(2024, 1, 15)"), dateToSerial(2024, 1, 15));
+    assert.equal(evaluate("YEAR(DATE(2024, 1, 15))"), 2024);
+    assert.equal(evaluate("MONTH(DATE(2024, 1, 15))"), 1);
+    assert.equal(evaluate("DAY(DATE(2024, 1, 15))"), 15);
+    assert.equal(evaluate("DATE(2024, 13, 1)"), dateToSerial(2025, 1, 1));
   });
 
   it("rejects wrong argument counts", () => {
-    expect(errorOf("ROUND()")).toBe("#VALUE!");
-    expect(errorOf("LEN(1, 2)")).toBe("#VALUE!");
+    assert.equal(errorOf("ROUND()"), "#VALUE!");
+    assert.equal(errorOf("LEN(1, 2)"), "#VALUE!");
   });
 });
 
 describe("math and calculus functions", () => {
   it("computes roots and logarithms", () => {
-    expect(evaluate("SQRT(9)")).toBe(3);
-    expect(evaluate("ROOT(3, 27)")).toBeCloseTo(3, 10);
-    expect(evaluate("ROOT(3, -8)")).toBeCloseTo(-2, 10);
-    expect(evaluate("LN(1)")).toBe(0);
-    expect(evaluate("LOG(100)")).toBeCloseTo(2, 10);
-    expect(evaluate("LOG(8, 2)")).toBeCloseTo(3, 10);
-    expect(errorOf("ROOT(2, -4)")).toBe("#NUM!");
-    expect(errorOf("LN(0)")).toBe("#NUM!");
-    expect(errorOf("LOG(8, 1)")).toBe("#DIV/0!");
+    assert.equal(evaluate("SQRT(9)"), 3);
+    assertClose(evaluate("ROOT(3, 27)"), 3, 10);
+    assertClose(evaluate("ROOT(3, -8)"), -2, 10);
+    assert.equal(evaluate("LN(1)"), 0);
+    assertClose(evaluate("LOG(100)"), 2, 10);
+    assertClose(evaluate("LOG(8, 2)"), 3, 10);
+    assert.equal(errorOf("ROOT(2, -4)"), "#NUM!");
+    assert.equal(errorOf("LN(0)"), "#NUM!");
+    assert.equal(errorOf("LOG(8, 1)"), "#DIV/0!");
   });
 
   it("computes trigonometry in radians", () => {
-    expect(evaluate("SIN(0)")).toBeCloseTo(0, 10);
-    expect(evaluate("COS(0)")).toBe(1);
-    expect(evaluate("TAN(0)")).toBe(0);
-    expect(evaluate("ASIN(1)")).toBeCloseTo(Math.PI / 2, 10);
-    expect(evaluate("ACOS(0)")).toBeCloseTo(Math.PI / 2, 10);
-    expect(evaluate("ATAN(1)")).toBeCloseTo(Math.PI / 4, 10);
-    expect(errorOf("ASIN(2)")).toBe("#NUM!");
+    assertClose(evaluate("SIN(0)"), 0, 10);
+    assert.equal(evaluate("COS(0)"), 1);
+    assert.equal(evaluate("TAN(0)"), 0);
+    assertClose(evaluate("ASIN(1)"), Math.PI / 2, 10);
+    assertClose(evaluate("ACOS(0)"), Math.PI / 2, 10);
+    assertClose(evaluate("ATAN(1)"), Math.PI / 4, 10);
+    assert.equal(errorOf("ASIN(2)"), "#NUM!");
   });
 
   it("sums an expression over a range", () => {
-    expect(evaluate("SIGMA(i, 1, 4, i)")).toBe(10);
-    expect(evaluate("SIGMA(i, 1, 4, i^2)")).toBe(30);
-    expect(evaluate("SIGMA(i, 4, 1, i)")).toBe(0);
+    assert.equal(evaluate("SIGMA(i, 1, 4, i)"), 10);
+    assert.equal(evaluate("SIGMA(i, 1, 4, i^2)"), 30);
+    assert.equal(evaluate("SIGMA(i, 4, 1, i)"), 0);
   });
 
   it("approximates integrals", () => {
-    expect(evaluate("INTEGRAL(x, 0, 1, x^2)")).toBeCloseTo(1 / 3, 6);
-    expect(evaluate("INTEGRAL(x, 0, 1, x)")).toBeCloseTo(0.5, 6);
-    expect(evaluate("INTEGRAL(x, 1, 0, x)")).toBeCloseTo(-0.5, 6);
+    assertClose(evaluate("INTEGRAL(x, 0, 1, x^2)"), 1 / 3, 6);
+    assertClose(evaluate("INTEGRAL(x, 0, 1, x)"), 0.5, 6);
+    assertClose(evaluate("INTEGRAL(x, 1, 0, x)"), -0.5, 6);
   });
 
   it("approximates derivatives at the current value", () => {
-    expect(evaluate("DERIVATIVE(x, x^2)", { x: 3 })).toBeCloseTo(6, 4);
-    expect(evaluate("DERIVATIVE(x, SIN(x))", { x: 0 })).toBeCloseTo(1, 4);
-    expect(errorOf("DERIVATIVE(x, x^2)")).toBe("#NAME?");
+    assertClose(evaluate("DERIVATIVE(x, x^2)", { x: 3 }), 6, 4);
+    assertClose(evaluate("DERIVATIVE(x, SIN(x))", { x: 0 }), 1, 4);
+    assert.equal(errorOf("DERIVATIVE(x, x^2)"), "#NAME?");
   });
 });
 
 describe("errors", () => {
   it("reports known error codes", () => {
-    expect(errorOf("1/0")).toBe("#DIV/0!");
-    expect(errorOf("nope")).toBe("#NAME?");
-    expect(errorOf('"a" + 1')).toBe("#VALUE!");
-    expect(errorOf("SQRT(-1)")).toBe("#NUM!");
-    expect(errorOf("2 +")).toBe("#ERROR!");
-    expect(errorOf('"unterminated')).toBe("#ERROR!");
+    assert.equal(errorOf("1/0"), "#DIV/0!");
+    assert.equal(errorOf("nope"), "#NAME?");
+    assert.equal(errorOf('"a" + 1'), "#VALUE!");
+    assert.equal(errorOf("SQRT(-1)"), "#NUM!");
+    assert.equal(errorOf("2 +"), "#ERROR!");
+    assert.equal(errorOf('"unterminated'), "#ERROR!");
   });
 
   it("propagates errors through nested calls", () => {
-    expect(errorOf("SUM(1, 1/0)")).toBe("#DIV/0!");
+    assert.equal(errorOf("SUM(1, 1/0)"), "#DIV/0!");
   });
 
   it("keeps a detail message for the UI", () => {
     try {
       evaluate("missing_name + 1");
     } catch (error) {
-      expect((error as CalcError).detail).toBe("missing_name");
+      assert.equal((error as CalcError).detail, "missing_name");
     }
   });
 });
@@ -217,44 +223,44 @@ describe("errors", () => {
 describe("parsing", () => {
   it("collects referenced names", () => {
     const names = collectNames(parse("a + SUM(b, c) * a"));
-    expect(names).toEqual(["a", "b", "c"]);
+    assert.deepEqual(names, ["a", "b", "c"]);
   });
 });
 
 describe("formatting", () => {
   it("formats decimals and thousands", () => {
-    expect(formatValue(1234.5678, { ...DEFAULT_FORMAT, decimals: 2 })).toBe("1234.57");
-    expect(formatValue(1234.5678, { ...DEFAULT_FORMAT, decimals: 2, thousands: true })).toBe("1,234.57");
-    expect(formatValue(-1234, { ...DEFAULT_FORMAT, thousands: true })).toBe("-1,234");
+    assert.equal(formatValue(1234.5678, { ...DEFAULT_FORMAT, decimals: 2 }), "1234.57");
+    assert.equal(formatValue(1234.5678, { ...DEFAULT_FORMAT, decimals: 2, thousands: true }), "1,234.57");
+    assert.equal(formatValue(-1234, { ...DEFAULT_FORMAT, thousands: true }), "-1,234");
   });
 
   it("formats general numbers without noise", () => {
-    expect(formatValue(0.1 + 0.2, DEFAULT_FORMAT)).toBe("0.3");
-    expect(formatValue(3, DEFAULT_FORMAT)).toBe("3");
-    expect(formatValue(1 / 3, DEFAULT_FORMAT)).toBe("0.333333333333333");
+    assert.equal(formatValue(0.1 + 0.2, DEFAULT_FORMAT), "0.3");
+    assert.equal(formatValue(3, DEFAULT_FORMAT), "3");
+    assert.equal(formatValue(1 / 3, DEFAULT_FORMAT), "0.333333333333333");
   });
 
   it("formats percent, prefix and suffix", () => {
-    expect(formatValue(0.125, { ...DEFAULT_FORMAT, percent: true })).toBe("12.50%");
-    expect(formatValue(12, { ...DEFAULT_FORMAT, prefix: "$", decimals: 2 })).toBe("$12.00");
-    expect(formatValue(3, { ...DEFAULT_FORMAT, suffix: " kg" })).toBe("3 kg");
+    assert.equal(formatValue(0.125, { ...DEFAULT_FORMAT, percent: true }), "12.50%");
+    assert.equal(formatValue(12, { ...DEFAULT_FORMAT, prefix: "$", decimals: 2 }), "$12.00");
+    assert.equal(formatValue(3, { ...DEFAULT_FORMAT, suffix: " kg" }), "3 kg");
   });
 
   it("formats dates", () => {
     const serial = dateToSerial(2024, 3, 9);
-    expect(formatValue(serial, { ...DEFAULT_FORMAT, date: "yyyy-mm-dd" })).toBe("2024-03-09");
-    expect(formatValue(serial, { ...DEFAULT_FORMAT, date: "d mmm yyyy" })).toBe("9 Mar 2024");
-    expect(formatValue(serial, { ...DEFAULT_FORMAT, date: "mmmm d, yyyy" })).toBe("March 9, 2024");
+    assert.equal(formatValue(serial, { ...DEFAULT_FORMAT, date: "yyyy-mm-dd" }), "2024-03-09");
+    assert.equal(formatValue(serial, { ...DEFAULT_FORMAT, date: "d mmm yyyy" }), "9 Mar 2024");
+    assert.equal(formatValue(serial, { ...DEFAULT_FORMAT, date: "mmmm d, yyyy" }), "March 9, 2024");
   });
 
   it("passes text through untouched", () => {
-    expect(formatValue("n/a", { ...DEFAULT_FORMAT, prefix: "$" })).toBe("n/a");
-    expect(formatValue(true, DEFAULT_FORMAT)).toBe("TRUE");
+    assert.equal(formatValue("n/a", { ...DEFAULT_FORMAT, prefix: "$" }), "n/a");
+    assert.equal(formatValue(true, DEFAULT_FORMAT), "TRUE");
   });
 
   it("sanitises stored formats", () => {
-    expect(parseFormat(null)).toEqual(DEFAULT_FORMAT);
-    expect(parseFormat({ decimals: 99, thousands: "yes" })).toEqual({
+    assert.deepEqual(parseFormat(null), DEFAULT_FORMAT);
+    assert.deepEqual(parseFormat({ decimals: 99, thousands: "yes" }), {
       ...DEFAULT_FORMAT,
       decimals: 20,
     });
@@ -264,12 +270,12 @@ describe("formatting", () => {
 describe("date serials", () => {
   it("round-trips calendar dates", () => {
     const parts = serialToDateParts(dateToSerial(1999, 12, 31));
-    expect(parts).toEqual({ year: 1999, month: 12, day: 31 });
+    assert.deepEqual(parts, { year: 1999, month: 12, day: 31 });
   });
 
   it("matches the Excel epoch", () => {
-    expect(dateToSerial(1970, 1, 1)).toBe(25569);
-    expect(dateToSerial(1900, 3, 1)).toBe(61);
+    assert.equal(dateToSerial(1970, 1, 1), 25569);
+    assert.equal(dateToSerial(1900, 3, 1), 61);
   });
 });
 
@@ -287,9 +293,9 @@ describe("dependency graph", () => {
       ]),
     );
 
-    expect(report.results.get("2")?.value).toBe(90);
-    expect(report.results.get("1")?.value).toBeCloseTo(108);
-    expect(report.results.get("3")?.value).toBeCloseTo(109);
+    assert.equal(report.results.get("2")?.value, 90);
+    assertClose(report.results.get("1")?.value, 108);
+    assertClose(report.results.get("3")?.value, 109);
   });
 
   it("detects cycles instead of hanging", () => {
@@ -302,9 +308,9 @@ describe("dependency graph", () => {
       new Map(),
     );
 
-    expect(report.results.get("1")?.error?.code).toBe("#CYCLE!");
-    expect(report.results.get("2")?.error?.code).toBe("#CYCLE!");
-    expect(report.cycleIds.sort()).toEqual(["1", "2"]);
+    assert.equal(report.results.get("1")?.error?.code, "#CYCLE!");
+    assert.equal(report.results.get("2")?.error?.code, "#CYCLE!");
+    assert.deepEqual(report.cycleIds.sort(), ["1", "2"]);
   });
 
   it("blames only the cycle, not the calculations that depend on it", () => {
@@ -317,9 +323,9 @@ describe("dependency graph", () => {
       new Map(),
     );
 
-    expect(report.cycleIds.sort()).toEqual(["2", "3"]);
+    assert.deepEqual(report.cycleIds.sort(), ["2", "3"]);
     // The dependent value still cannot be computed, but it is not itself a cycle.
-    expect(report.results.get("1")?.error?.code).toBe("#CYCLE!");
+    assert.equal(report.results.get("1")?.error?.code, "#CYCLE!");
   });
 
   it("reports duplicate names", () => {
@@ -330,49 +336,67 @@ describe("dependency graph", () => {
       ],
       new Map(),
     );
-    expect(report.duplicateNames).toContain("TOTAL");
+    assert.ok(report.duplicateNames.includes("TOTAL"));
   });
 
   it("flags unknown names", () => {
     const report = recalculate([{ id: "1", expression: "ghost * 2" }], new Map());
-    expect(report.results.get("1")?.error?.code).toBe("#NAME?");
+    assert.equal(report.results.get("1")?.error?.code, "#NAME?");
   });
 });
 
 describe("variable names", () => {
   it("accepts sensible names", () => {
-    expect(validateName("subtotal")).toBeNull();
-    expect(validateName("_rate2")).toBeNull();
+    assert.equal(validateName("subtotal"), null);
+    assert.equal(validateName("_rate2"), null);
   });
 
   it("rejects reserved and malformed names", () => {
-    expect(validateName("")).not.toBeNull();
-    expect(validateName("2bad")).not.toBeNull();
-    expect(validateName("has space")).not.toBeNull();
-    expect(validateName("SUM")).not.toBeNull();
-    expect(validateName("true")).not.toBeNull();
-    expect(validateName("dup", ["dup"])).not.toBeNull();
+    assert.notEqual(validateName(""), null);
+    assert.notEqual(validateName("2bad"), null);
+    assert.notEqual(validateName("has space"), null);
+    assert.notEqual(validateName("SUM"), null);
+    assert.notEqual(validateName("true"), null);
+    assert.notEqual(validateName("dup", ["dup"]), null);
   });
 });
 
 describe("renaming", () => {
   it("rewrites references but not functions or strings", () => {
     const result = renameInExpression('rate * 2 + "rate" + SUM(rate, 1)', "rate", "tax");
-    expect(result.replacements).toBe(2);
-    expect(result.expression).toBe('tax * 2 + "rate" + SUM(tax, 1)');
+    assert.equal(result.replacements, 2);
+    assert.equal(result.expression, 'tax * 2 + "rate" + SUM(tax, 1)');
   });
 
   it("is case-insensitive and leaves other names alone", () => {
     const result = renameInExpression("Rate + rate2", "rate", "tax");
-    expect(result.expression).toBe("tax + rate2");
+    assert.equal(result.expression, "tax + rate2");
   });
 });
 
 describe("expression normalisation", () => {
   it("drops a leading equals sign and surrounding space", () => {
-    expect(normalizeExpression("= a + 1")).toBe("a + 1");
-    expect(normalizeExpression("  =a + 1  ")).toBe("a + 1");
-    expect(normalizeExpression("a + 1")).toBe("a + 1");
-    expect(normalizeExpression("=")).toBe("");
+    assert.equal(normalizeExpression("= a + 1"), "a + 1");
+    assert.equal(normalizeExpression("  =a + 1  "), "a + 1");
+    assert.equal(normalizeExpression("a + 1"), "a + 1");
+    assert.equal(normalizeExpression("="), "");
+  });
+});
+
+describe("number-prefixed copy names", () => {
+  it("parses a copy as one reference alongside numeric literals", () => {
+    assert.equal(evaluate("2__p + 10__P + 2e3 + 2.5", {"2__P": 4, "10__p": 5}), 2011.5);
+    assert.equal(validateName("2__unit"), null);
+    assert.equal(validateName("10___cost"), null);
+    for (const name of ["2unit", "2__3__cost", "2__", "2", "2.5__x", "2e3"]) {
+      assert.notEqual(validateName(name), null);
+    }
+    assert.notEqual(validateName("2__Price", ["2__price"]), null);
+  });
+
+  it("renames only exact references outside quoted strings", () => {
+    assert.deepEqual(renameInExpression('2__X + 12__x & "2__x"', "2__x", "3__qty"), {
+      expression: '3__qty + 12__x & "2__x"', replacements: 1,
+    });
   });
 });

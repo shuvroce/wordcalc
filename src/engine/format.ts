@@ -22,16 +22,6 @@ export const DEFAULT_FORMAT: CalcFormat = {
   date: null,
 };
 
-export const DATE_PATTERNS = [
-  "yyyy-mm-dd",
-  "dd/mm/yyyy",
-  "mm/dd/yyyy",
-  "d mmm yyyy",
-  "dd mmm yyyy",
-  "mmmm d, yyyy",
-  "ddd d mmm yyyy",
-] as const;
-
 const MONTHS_LONG = [
   "January",
   "February",
@@ -121,17 +111,6 @@ export function formatValue(value: Scalar, format: CalcFormat): string {
   if (format.percent) body += "%";
 
   return `${format.prefix}${body}${format.suffix}`;
-}
-
-export function isDefaultFormat(format: CalcFormat): boolean {
-  return (
-    format.decimals === null &&
-    !format.thousands &&
-    format.prefix === "" &&
-    format.suffix === "" &&
-    !format.percent &&
-    format.date === null
-  );
 }
 
 /** Coerces stored JSON into a valid format, filling in anything missing. */

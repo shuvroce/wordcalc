@@ -1,0 +1,367 @@
+using System;
+using System.IO;
+using System.Drawing;
+using System.Linq;
+using System.Collections.Generic;
+using System.Windows.Forms;
+using Word = Microsoft.Office.Interop.Word;
+
+namespace WordCalc {
+    class WordTest {
+        static void CheckFieldBoxes(Word.Document doc) {
+            foreach(Word.ContentControl field in doc.ContentControls)
+                if(field.Appearance!=Word.WdContentControlAppearance.wdContentControlBoundingBox || !String.IsNullOrEmpty(field.Title))
+                    throw new Exception("Expected a field box without a visible title.");
+        }
+        static void Render(System.Windows.Forms.Form form,string file) {
+            using(form) {
+                form.StartPosition=System.Windows.Forms.FormStartPosition.Manual;
+                form.Location=new System.Drawing.Point(-15000,-15000);
+                form.Show();
+                System.Windows.Forms.Application.DoEvents();
+                if(form.Controls.OfType<Label>().Any(c=>c.UseCompatibleTextRendering) ||
+                   form.Controls.OfType<ButtonBase>().Any(c=>c.UseCompatibleTextRendering))
+                    throw new Exception("Expected GDI text rendering in "+form.Text);
+                using(var image=new System.Drawing.Bitmap(form.Width,form.Height)) {
+                    form.DrawToBitmap(image,new System.Drawing.Rectangle(0,0,image.Width,image.Height));
+                    image.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,file));
+                    if(form.Controls.OfType<Equation>().Any()) CheckResultBorder(form,image);
+                }
+                var inputs=form.Controls.OfType<Dialog.InputFrame>().SelectMany(frame=>frame.Controls.OfType<TextBox>());
+                if(form is Editor && form.Controls.OfType<Equation>().Any()) {
+                    var formula=inputs.Single(c=>c.AccessibleName=="Formula");
+                    var result=inputs.Single(c=>c.AccessibleName=="Result");
+                    var name=inputs.Single(c=>c.AccessibleName=="Name");
+                    var references=form.Controls.OfType<ComboBox>().Single(c=>c.AccessibleName=="References");
+                    if(name.Parent.Top!=references.Top || name.Parent.Right>=references.Left || name.Parent.Bottom>=result.Parent.Top || result.Width!=formula.Width)
+                        throw new Exception("Calculation layout changed.");
+                    if(!result.ReadOnly || result.Parent.Bottom>=formula.Parent.Top || result.Text!="18")
+                        throw new Exception("Result field is missing, misplaced, or wrong: "+result.Text);
+                    if(form.Controls.OfType<ComboBox>().Any(c=>c.AccessibleName=="Date format"))
+                        throw new Exception("The date picker should have been removed.");
+                    if(!SystemInformation.HighContrast && Application.RenderWithVisualStyles) {
+                        var frame=name.Parent;
+                        using(var a=new System.Drawing.Bitmap(frame.Width,frame.Height))
+                        using(var b=new System.Drawing.Bitmap(references.Width,references.Height)) {
+                            frame.DrawToBitmap(a,frame.ClientRectangle);
+                            references.DrawToBitmap(b,references.ClientRectangle);
+                            CheckShade(a.GetPixel(20,0),b.GetPixel(20,0));
+                            CheckShade(a.GetPixel(0,10),b.GetPixel(0,10));
+                            CheckShade(a.GetPixel(20,a.Height-1),b.GetPixel(20,b.Height-1));
+                        }
+                    }
+                    if(inputs.Any(c=>c.BorderStyle!=BorderStyle.None))
+                        throw new Exception("Input draws an extra border.");
+                    var mode=form.Controls.OfType<CheckBox>().Single(c=>c.Text=="Visual math");
+                    var buttons=form.Controls.OfType<Button>();
+                    formula.SelectAll();
+                    buttons.Single(c=>c.Text=="√").PerformClick();
+                    if(!formula.Text.StartsWith("SQRT(SIGMA(")) throw new Exception("Math template");
+                    mode.Checked=false;
+                    formula.SelectAll();
+                    buttons.Single(c=>c.Text=="TRUE").PerformClick();
+                    if(formula.Text!="TRUE") throw new Exception("Text palette");
+                    mode.Checked=true;
+                    formula.SelectAll();
+                    buttons.Single(c=>c.Text=="½").PerformClick();
+                    if(!formula.Text.Contains("/")) throw new Exception("Fraction template");
+                    var category=form.Controls.OfType<ComboBox>().Single(c=>c.AccessibleName=="Function category");
+                    category.SelectedItem="Calculus";
+                    formula.Clear();
+                    buttons.Single(c=>c.Text=="Insert function").PerformClick();
+                    if(!formula.Text.StartsWith("SIGMA(")) throw new Exception("Function palette");
+                    formula.Text="CountA*3";
+                    var wait=System.Diagnostics.Stopwatch.StartNew();
+                    while(result.Text!="33" && wait.ElapsedMilliseconds<2000) {
+                        Application.DoEvents();
+                        System.Threading.Thread.Sleep(10);
+                    }
+                    if(result.Text!="33") throw new Exception("The live result did not refresh.");
+                    form.AcceptButton.PerformClick();
+                    if(((Editor)form).Output.fields.Last().display!="33") throw new Exception("Dialog commit");
+                } else if(form is Editor) {
+                    var name=inputs.Single(c=>c.AccessibleName=="Name");
+                    var value=inputs.Single(c=>c.AccessibleName=="Value");
+                    if(name.Parent.Left!=value.Parent.Left || name.Width!=value.Width || name.Parent.Bottom>=value.Parent.Top)
+                        throw new Exception("Variable layout changed.");
+                } else if(form is Manager) {
+                    var tabs=form.Controls.OfType<TabControl>().Single();
+                    if(tabs.TabCount!=3 || !form.Controls.OfType<Button>().Select(b=>b.Text).SequenceEqual(new[]{"Edit","Go to","Delete"}))
+                        throw new Exception("Unexpected Manage Fields controls");
+                    var grid=tabs.SelectedTab.Controls.OfType<DataGridView>().Single();
+                    if(!form.Font.Equals(grid.DefaultCellStyle.Font) || !form.Font.Equals(grid.ColumnHeadersDefaultCellStyle.Font))
+                        throw new Exception("Manager text differs from the native dialog font.");
+                    if(grid.Rows.Count!=1) throw new Exception("Missing variable");
+                    grid.CurrentCell=grid.Rows[0].Cells[1];
+                    grid.BeginEdit(true);
+                    ((TextBox)grid.EditingControl).Text="12";
+                    grid.EndEdit();
+                    Application.DoEvents();
+                    tabs.SelectedIndex=1;
+                    grid=tabs.SelectedTab.Controls.OfType<DataGridView>().Single();
+                    if(Convert.ToString(grid.Rows[0].Cells[2].Value)!="96.00") throw new Exception("Inline edits");
+                    tabs.SelectedIndex=2;
+                    if(tabs.SelectedTab.Controls.OfType<DataGridView>().Single().Rows.Count!=0 || form.Controls.OfType<Button>().Any(b=>b.Enabled)) throw new Exception("Problem count");
+                }
+                form.Close();
+            }
+        }
+        static void CheckShade(Color input,Color dropdown) {
+            int delta=dropdown.R-input.R;
+            if(delta<6 || delta>10) throw new Exception("Unexpected border contrast: "+delta);
+        }
+        static void CheckResultBorder(Form form,Bitmap image) {
+            var label=form.Controls.OfType<Label>().Single(c=>c.Text=="Result");
+            var frame=form.Controls.OfType<Dialog.InputFrame>().Single(c=>c.Controls[0].AccessibleName=="Result");
+            if(label.Bottom>=frame.Top) throw new Exception("Result label overlaps frame.");
+            var point=frame.PointToScreen(Point.Empty);
+            int x=point.X-form.Left, y=point.Y-form.Top;
+            Color edge=image.GetPixel(x+frame.Width/2,y);
+            for(int i=4;i<frame.Width-4;i++)
+                if(image.GetPixel(x+i,y)!=edge) throw new Exception("Result frame is interrupted.");
+        }
+        static void CheckScaling(DocumentData data,int percent) {
+            var f=new Field{id="new",calc=true,expression="SIGMA(i,1,3,i^2) / SQRT(4) + CountA"};
+            using(var form=new Editor(f,data.Inspect().fields,preview=>data.Prepare(f,null,preview))) {
+                form.StartPosition=FormStartPosition.Manual;
+                form.Location=new Point(-15000,-15000);
+                form.Show();
+                Application.DoEvents();
+                float factor=786f/form.ClientSize.Width*percent/100;
+                form.AutoScaleMode=AutoScaleMode.None;
+                form.Scale(new SizeF(factor,factor));
+                using(var font=new Font(form.Font.FontFamily,form.Font.Size*factor)) {
+                    form.Font=font;
+                    Application.DoEvents();
+                    var eq=form.Controls.OfType<Equation>().Single();
+                    using(var image=new Bitmap(form.Width,form.Height)) {
+                        form.DrawToBitmap(image,new Rectangle(Point.Empty,image.Size));
+                        CheckResultBorder(form,image);
+                        if(eq.AutoScrollMinSize.Height>eq.Height)
+                            throw new Exception("Sample formula overflows at "+percent+"%.");
+                        image.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"editor-"+percent+".png"));
+                    }
+                    form.Close();
+                }
+            }
+        }
+        static void DrawDialogs(Word.Document doc) {
+            var data=new DocumentData(doc);
+            var f=new Field{id="new",calc=true,expression="SIGMA(i,1,3,i^2) / SQRT(4) + CountA"};
+            Render(new Editor(f,data.Inspect().fields,preview=>data.Prepare(f,null,preview)),"editor.png");
+            foreach(int scale in new[]{100,125,150}) CheckScaling(data,scale);
+            Render(new Manager(doc),"manager.png");
+            Render(new FlattenDialog(),"flatten.png");
+            Render(new Notice("Repair Document",new DocumentData(doc).Repair(),null),"repair.png");
+            Render(new Editor(new Field{id="new"},data.Inspect().fields,preview=>null),"variable.png");
+        }
+        static void CloseTestDocument(Word.Document doc) {
+            var timeout=System.Diagnostics.Stopwatch.StartNew();
+            while(true) {
+                try {
+                    if(doc.Application.BackgroundSavingStatus==0) {
+                        ((Word._Document)doc).Close(false);
+                        return;
+                    }
+                } catch(System.Runtime.InteropServices.COMException ex) {
+                    if(ex.ErrorCode!=unchecked((int)0x80010001)) throw;
+                }
+                if(timeout.ElapsedMilliseconds>5000) throw new TimeoutException("Word did not finish saving.");
+                Application.DoEvents();
+                System.Threading.Thread.Sleep(50);
+            }
+        }
+        [STAThread] static int Main() {
+            Application.EnableVisualStyles();
+            using(var dlg=new FlattenDialog()) {
+                if(dlg.StartPosition!=FormStartPosition.CenterScreen) throw new Exception("Dialog alignment");
+                dlg.Opacity=0;
+                dlg.Show();
+                var area=Screen.FromControl(dlg).WorkingArea;
+                if(Math.Abs(dlg.Left-area.Left-(area.Width-dlg.Width)/2)>1 ||
+                   Math.Abs(dlg.Top-area.Top-(area.Height-dlg.Height)/2)>1)
+                    throw new Exception("Dialog did not open at screen center.");
+                dlg.Close();
+            }
+            var ribbon=new System.Xml.XmlDocument();
+            ribbon.LoadXml(new Addin().GetCustomUI(""));
+            if(ribbon.GetElementsByTagName("button").Count!=7) throw new Exception("Ribbon button count");
+            foreach(System.Xml.XmlElement button in ribbon.GetElementsByTagName("button"))
+                if(!button.HasAttribute("imageMso")) throw new Exception("Missing ribbon icon");
+            var group=ribbon.GetElementsByTagName("group")[0];
+            var ids=String.Join(",",group.ChildNodes.Cast<System.Xml.XmlElement>().Select(el=>el.GetAttribute("id")));
+            if(ids!="wcVariable,wcFormula,wcManage,wcBeforeUpdate,wcUpdate,wcAfterUpdate,wcHighlight,wcFlatten,wcRepair"
+                || ribbon.GetElementsByTagName("separator").Count!=2 ||
+                group.ChildNodes[0].Attributes["imageMso"].Value!="FieldInsert" ||
+                group.ChildNodes[1].Attributes["imageMso"].Value!="TableFormulaDialog")
+                throw new Exception("Ribbon groups or icons");
+            Console.WriteLine("Ribbon and positioning checks passed.");
+            Word.Application app=null;
+            Word.Document doc=null;
+            string file=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,Guid.NewGuid()+".docx");
+            bool register=!Setup.Registered();
+            try {
+                if(register) Setup.Register(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"WordCalc.dll"));
+                app=new Word.Application();
+                if(app.Visible || app.Documents.Count>0) { app=null; throw new Exception("Expected a separate hidden Word instance."); }
+                app.DisplayAlerts=Word.WdAlertLevel.wdAlertsNone;
+                var addon=app.COMAddIns.Item("WordCalc.Native");
+                Console.WriteLine(addon.Guid+" "+addon.Description+" "+addon.Connect);
+                if(!addon.Connect) addon.Connect=true;
+                if(!addon.Connect) throw new Exception("Word did not connect the COM add-in.");
+                Console.WriteLine("Connected to Word "+app.Version);
+                doc=app.Documents.Add();
+                doc.Content.Text="Units:    Total:    ";
+                var v=new Field{id="new",name="Units",text="7"};
+                doc.Range(7,7).Select();
+                new DocumentData(doc).Commit(Engine.Run(new List<Field>{v},v),v);
+                var price=doc.ContentControls[1];
+                var pos=doc.Content.End-1;
+                doc.Range(pos,pos).Select();
+                var c=new Field{id="new",calc=true,expression="=Units*6"};
+                new DocumentData(doc).Commit(Engine.Run(new List<Field>{v,c},c),c);
+                var total=doc.ContentControls[2];
+                CheckFieldBoxes(doc);
+                if(total.Range.Text!="42" || !total.LockContents) throw new Exception("Expected locked 42, got "+total.Range.Text);
+                // Connect the build under test only while exercising automatic updates.
+                var testAddin=new Addin();
+                Array custom=null;
+                testAddin.OnConnection(app,0,null,ref custom);
+                try {
+                    price.Range.Select();
+                    price.Range.Text="9";
+                    doc.Range(0,0).Select();
+                    // Allow the out-of-process event sink to receive Word's exit notification.
+                    var wait=System.Diagnostics.Stopwatch.StartNew();
+                    while(wait.ElapsedMilliseconds<2000) {
+                        Application.DoEvents();
+                        System.Threading.Thread.Sleep(20);
+                        if(total.Range.Text=="54") break;
+                    }
+                    Console.WriteLine("After variable exit: "+total.Range.Text);
+                    if(total.Range.Text!="54") throw new Exception("Automatic update failed");
+                } finally { testAddin.OnDisconnection(0,ref custom); }
+                v.text="9";
+                var change=c.Copy();
+                change.expression="Units*8";
+                change.format.decimals=2;
+                new DocumentData(doc).Commit(Engine.Run(new List<Field>{v,c},change),change);
+                doc.SaveAs2(file,Word.WdSaveFormat.wdFormatXMLDocument,AddToRecentFiles:false);
+                CloseTestDocument(doc);
+                doc=app.Documents.Open(file,AddToRecentFiles:false);
+                CheckFieldBoxes(doc);
+                doc.ContentControls[1].Tag="v";
+                doc.ContentControls[1].Title="WordCalc variable: Units";
+                doc.ContentControls[2].Tag="c";
+                doc.ContentControls[2].Title="=Units*8";
+                foreach(Word.ContentControl control in doc.ContentControls)
+                    control.Appearance=Word.WdContentControlAppearance.wdContentControlHidden;
+                new DocumentData(doc).Calculate(false);
+                CheckFieldBoxes(doc);
+                var text=doc.Content.Text;
+                Console.WriteLine(text);
+                if(!text.Contains("72.00")) throw new Exception("Persistence failed.");
+                var view=new DocumentData(doc);
+                var units=view.Inspect().fields[0];
+                view.Highlight(true);
+                CheckFieldBoxes(doc);
+                if(!view.Highlighted || !doc.ContentControls[2].LockContents) throw new Exception("Highlight failed.");
+                view.Highlight(false);
+                CheckFieldBoxes(doc);
+                if(view.Highlighted) throw new Exception("Clear highlights failed.");
+                var renamed=units.Copy(); renamed.name="CountA";
+                view.Commit(view.Prepare(renamed,units),renamed,false);
+                view=new DocumentData(doc);
+                view.SetValue(units.id,"11");
+                view=new DocumentData(doc);
+                var rewritten=view.Calculate(false);
+                if(rewritten.fields[1].expression!="CountA*8" || rewritten.fields[1].display!="88.00") throw new Exception("Rename failed.");
+                view.Reveal(units.id);
+                doc.Range(0,0).Select();
+                doc.ContentControls[1].Tag="";
+                doc.ContentControls[2].Tag="";
+                doc.Variables.Add("WordCalc_12345678901","{}");
+                Console.WriteLine(new DocumentData(doc).Repair());
+                if(doc.ContentControls[1].Tag!="wc2:v:CountA" || doc.ContentControls[2].Tag!="wc2:c:CountA*8") throw new Exception("Tag repair failed.");
+                if(doc.Variables.Cast<Word.Variable>().Any(x=>x.Name=="WordCalc_12345678901")) throw new Exception("Orphan metadata");
+                DrawDialogs(doc);
+                if(!doc.Content.Text.Contains("96.00")) throw new Exception("Inline edit was not applied");
+                Console.WriteLine("Native dialog controls passed.");
+                new DocumentData(doc).SetValue(units.id,"11");
+                if(new DocumentData(doc).Flatten(false)!=1 || !doc.Content.Text.Contains("88.00") || doc.ContentControls.Count!=1) throw new Exception("Flatten results");
+                if(new DocumentData(doc).Flatten(true)!=1 || doc.ContentControls.Count!=0 || !doc.Content.Text.Contains("11")) throw new Exception("Flatten variables");
+                doc.Range(0,0).Select();
+                view=new DocumentData(doc);
+                var extra=new Field{id="new",name="extra",text="DeleteThis"};
+                view.Commit(view.Prepare(extra,null),extra,false);
+                view=new DocumentData(doc);
+                view.Remove(view.Find(extra.id),false);
+                if(doc.Content.Text.Contains("DeleteThis")) throw new Exception("Delete field");
+                var fallback=doc.ContentControls.Add(Word.WdContentControlType.wdContentControlText,doc.Range(0,0));
+                fallback.Tag="wc1:c"; fallback.Title="=6*7";
+                view=new DocumentData(doc);
+                Console.WriteLine(view.Repair());
+                if(fallback.Range.Text!="42" || fallback.Tag!="wc2:c:6*7") throw new Exception("Formula recovery");
+                doc.Variables["WordCalc_"+fallback.ID].Delete();
+                view=new DocumentData(doc);
+                if(view.Find(fallback.ID).expression!="6*7") throw new Exception("Missing tag backup.");
+                view.Repair();
+                CheckFieldBoxes(doc);
+                view.Remove(view.Find(fallback.ID),true);
+                if(!doc.Content.Text.StartsWith("42")) throw new Exception("Unlink failed");
+                var longFormula=new Field{id="new",calc=true,expression=String.Join("+",Enumerable.Repeat("2",45))};
+                doc.Range(0,0).Select();
+                view=new DocumentData(doc);
+                view.Commit(view.Prepare(longFormula,null),longFormula,false);
+                var copy=doc.ContentControls.Add(Word.WdContentControlType.wdContentControlText,doc.Range(doc.Content.End-1,doc.Content.End-1));
+                copy.Tag=doc.ContentControls[1].Tag;
+                new DocumentData(doc).Calculate(false);
+                if(copy.Range.Text!="90" || new DocumentData(doc).Find(copy.ID).expression!=longFormula.expression)
+                    throw new Exception("Long formula copy lost data.");
+                CheckFieldBoxes(doc);
+                if(new DocumentData(doc).Find(copy.ID).name!="2__result") throw new Exception("Copied unnamed calculation.");
+                var cost=new Field{id="new",name="cost",text="7"};
+                doc.Range(0,0).Select();
+                view=new DocumentData(doc);
+                view.Commit(view.Prepare(cost,null),cost,false);
+                doc.Range(0,0).Select();
+                Application.DoEvents();
+                var original=doc.ContentControls[1];
+                var destination=doc.Content.End-1;
+                doc.Range(destination,destination).FormattedText=doc.Range(original.Range.Start-1,original.Range.End+1).FormattedText;
+                Application.DoEvents();
+                new DocumentData(doc).Calculate(false);
+                view=new DocumentData(doc);
+                var copied=view.Inspect().fields.Single(field=>field.name=="2__cost");
+                view.SetValue(copied.id,"8");
+                var linked=new Field{id="new",calc=true,expression="2__result + 2__cost"};
+                doc.Range(0,0).Select();
+                view=new DocumentData(doc);
+                view.Commit(view.Prepare(linked,null),linked,false);
+                if(doc.ContentControls[1].Range.Text!="98") throw new Exception("Prefixed field reference.");
+                doc.Save();
+                CloseTestDocument(doc);
+                doc=app.Documents.Open(file,AddToRecentFiles:false);
+                view=new DocumentData(doc);
+                if(view.Calculate(false).fields[0].display!="98") throw new Exception("Copy persistence.");
+                Console.WriteLine("Copied field references passed.");
+                string json="{\"calcs\":{\"99\":{\"name\":\"area\",\"expression\":\"6*7\",\"format\":{\"decimals\":3}}}}";
+                var xml="<we:property xmlns:we='http://schemas.microsoft.com/office/webextensions/webextension/2010/11' name='wordcalc.v1' value='"+Engine.Json.Serialize(json)+"'/>";
+                var legacy=DocumentData.Legacy(xml)["99"];
+                if(legacy.name!="area" || legacy.format.decimals!=3) throw new Exception("Legacy metadata");
+                Console.WriteLine("Document integration tests passed.");
+                return 0;
+            } catch(Exception ex) { Console.WriteLine(ex); return 1; }
+            finally {
+                try {
+                    try { if(doc!=null) CloseTestDocument(doc); }
+                    finally { if(app!=null) ((Word._Application)app).Quit(false); }
+                } finally {
+                    if(register) Setup.Unregister();
+                    if(File.Exists(file)) File.Delete(file);
+
+                }
+            }
+        }
+    }
+}

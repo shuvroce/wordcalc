@@ -1,42 +1,30 @@
-import type { CalcField, ScanResult } from "./scan";
-import { MAX_NAME_LENGTH } from "./tags";
+import type { CalcField, ScanResult } from "./fields";
+import { MAX_NAME_LENGTH } from "./names";
 
 export interface NameChange {
   kind: "variable" | "calculation";
-  id: number;
+  id: string;
   oldName?: string;
   newName: string;
 }
 
-const COPY_SUFFIX = /_{1,2}\d+$/;
-
+// A copy of a copy stays in the same sequence. Keep older suffix names intact
+// in the document, but use their original stem when making new copies.
 function baseName(name: string): string {
-  const trimmed = name.trim();
-  const base = trimmed.replace(COPY_SUFFIX, "");
-  return base === "" ? trimmed : base;
+  const trimmed = name.trim().replace(/^[1-9]\d*__/, "");
+  return trimmed.replace(/__\d+$/, "") || trimmed || "result";
 }
 
-/**
- * Builds `name__2`, `name__3`, ... while refusing to collide with any name that
- * already exists in the document. Names must start with a letter or underscore
- * to remain usable in formulas, so the copy number is a suffix, not a prefix.
- */
 export function nextCopyName(base: string, taken: ReadonlySet<string>): string {
-  const stem = baseName(base) || "result";
+  const stem = baseName(base);
   for (let index = 2; ; index += 1) {
-    const suffix = `__${index}`;
-    const prefix = stem.slice(0, Math.max(1, MAX_NAME_LENGTH - suffix.length));
-    const candidate = `${prefix}${suffix}`;
+    const prefix = `${index}__`;
+    const candidate = prefix + stem.slice(0, MAX_NAME_LENGTH - prefix.length);
     if (!taken.has(candidate.toLowerCase())) return candidate;
   }
 }
 
-/**
- * Renames fields that were duplicated by copy/paste. The first occurrence keeps
- * its name; later copies become `name__2`, `name__3`, and so on. Unnamed copies
- * of the same calculation receive `result__2`, `result__3`, ... so they are
- * listed in the Calculations tab as distinct results.
- */
+/** The first occurrence keeps its name. Copies get 2__name, 3__name, etc. */
 export function planDuplicateNames(scan: ScanResult): NameChange[] {
   const reserved = new Set<string>();
   for (const variable of scan.variables) reserved.add(variable.name.toLowerCase());

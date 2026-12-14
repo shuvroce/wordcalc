@@ -1,0 +1,89 @@
+# WordCalc 1.9 for Windows
+
+Save your work, close Word and run **WordCalc-Setup-1.9.2.exe**. If you
+downloaded the ZIP, extract it first. Setup installs for your Windows account
+and updates earlier native versions in place.
+
+Open Microsoft Word and look for **WordCalc** on the **Home** tab.
+WordCalc loads inside Word and has no Start menu shortcut.
+
+Run setup again to repair the installation. To remove it, close Word and
+go to **Settings → Apps → Installed apps → WordCalc → Uninstall**. You can
+also run **Uninstall.exe** in the installation folder. Your documents and
+displayed results remain intact. Calculations stop updating after removal.
+
+The COM add-in runs inside Word with native Windows dialogs. It uses the .NET
+Framework 4.8 and the Windows Chakra scripting runtime for the shared formula
+engine. It requires no WebView, server, certificate, Office.js, macros or network
+connection. Binaries are unsigned and Word and Windows policies still apply.
+Tested on 64-bit Windows with desktop Word 16. Installation is per user under
+`%LOCALAPPDATA%\WordCalcNative`.
+
+## Try it
+
+1. Place the cursor in a paragraph. Click **Variable**, name it Units and enter 7.
+2. Move outside the field, type a space and click **Calculation**. Enter
+   `Units*6`, name it Subtotal and choose two decimal places. Check the live
+   result and insert it.
+3. Insert a second calculation with `Subtotal*1.2`. It uses the underlying value.
+4. Change 7 to 9 and leave the variable. The first result becomes 54.00.
+   **Recalculate** works even with the manager closed.
+
+## Formula editor
+
+Select **Visual math** to see typeset math. Click a term to select it in the
+formula, then type a replacement or choose a variable or named result.
+Select text before clicking a template to wrap the selection. Tab advances
+to the next empty box. The templates include fractions, powers, roots,
+absolute values, parentheses, sums, integrals and derivatives.
+
+Clear **Visual math** for multiline text editing and the comparison, text
+join and Boolean buttons. Both modes include all 46 functions grouped by
+category with signatures and descriptions. Change decimals, grouping,
+percentage, prefix or suffix to preview the displayed result in **Result** above
+the formula. Existing date formats are preserved when editing old calculations.
+
+## Manage Fields
+
+Open **Home → WordCalc → Manage Fields**. This window stays open while you
+work in Word. The lists refresh automatically. Press Esc or use the window
+close button to dismiss it.
+
+- **Variables** lists each name, value and type. Double-click a value and
+  press Enter to update it. **Edit** also lets you rename a variable and
+  update its references.
+- **Calculations** lists names, formulas, results and formats.
+- **Problems** explains calculation errors, missing names and cycles.
+
+Select a row and use **Edit**, **Go to** or **Delete**. Delete asks before
+removing the field and its text.
+
+## Home ribbon
+
+- **Highlight** toggles turquoise marks on variables and green marks on
+  results. Applying highlights can replace existing highlighting.
+- **Flatten** converts calculations to ordinary text and can include variables.
+  Check the results and save a copy first.
+- **Repair** restores tags, recovers formulas and removes stale metadata.
+- **Recalculate** updates the document. Pasted copies of `Units` are named
+  `2__Units`, `3__Units` and so on. Use those names directly in formulas,
+  for example `2__Units * 6`. Unnamed results get names such as `2__result`.
+  Existing names such as `Units__2` remain valid.
+
+The dialogs use the light Windows appearance and open centered on the current screen.
+
+## Existing documents
+
+Click **Recalculate** once in older documents and save them to restore the
+field boxes without the title popups. **Highlight** still toggles the text
+highlighting. Use WordCalc 1.7 or later for formulas with number-prefixed names.
+
+Save as .docx. Fields belong in the document body, including tables. Native
+formulas, names and formats use Word document variables. Content control tags
+carry variable names and short formulas. Long formulas use a reference to
+their document data, so check them if you copy fields between documents.
+
+For documents from the Office.js edition, work on a copy. WordCalc attempts
+to recover the previous wordcalc.v1 settings if Word exposes them in the
+document XML. Where only a title survives, verify long expressions and
+restore any missing names or formats. The old add-in registration is separate.

@@ -1,0 +1,309 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+
+
+namespace WordCalc {
+    internal class Dialog : Form {
+        // Use a steady dropdown-style frame regardless of keyboard focus.
+        internal sealed class InputFrame : Panel {
+            readonly TextBox edit;
+            public InputFrame(TextBox box) {
+                edit=box;
+                edit.BorderStyle=BorderStyle.None;
+                edit.BackColor=SystemColors.Window;
+                DoubleBuffered=true;
+                ResizeRedraw=true;
+                Controls.Add(edit);
+                Click+=delegate {edit.Focus();};
+            }
+            protected override void OnLayout(LayoutEventArgs e) {
+                base.OnLayout(e);
+                if(edit==null) return;
+                int top=edit.Multiline?4:Math.Max(1,(Height-edit.PreferredHeight)/2);
+                edit.SetBounds(4,top,Math.Max(1,Width-8),Math.Max(1,Height-2*top));
+            }
+            protected override void OnPaint(PaintEventArgs e) {
+                base.OnPaint(e);
+                if(Application.RenderWithVisualStyles && !SystemInformation.HighContrast) {
+                    // CP_READONLY, CBRO_NORMAL
+                    var frame=new System.Windows.Forms.VisualStyles.VisualStyleRenderer("COMBOBOX",5,1);
+                    frame.DrawBackground(e.Graphics,ClientRectangle);
+                    // Shade only the straight edges. Keep the themed corners and bottom contrast.
+                    using(var edge=new Pen(Color.FromArgb(10,Color.Black))) {
+                        e.Graphics.DrawLine(edge,2,0,Width-3,0);
+                        e.Graphics.DrawLine(edge,2,Height-1,Width-3,Height-1);
+                        e.Graphics.DrawLine(edge,0,2,0,Height-3);
+                        e.Graphics.DrawLine(edge,Width-1,2,Width-1,Height-3);
+                    }
+                } else {
+                    ControlPaint.DrawBorder(e.Graphics,ClientRectangle,SystemColors.WindowFrame,ButtonBorderStyle.Solid);
+                }
+                e.Graphics.FillRectangle(SystemBrushes.Window,2,2,Width-4,Height-4);
+            }
+        }
+        protected TextBox Input(TextBox edit,int x,int y,int width,int height) {
+            Place(new InputFrame(edit),x,y,width,height);
+            return edit;
+        }
+        protected Dialog(string title,int width,int height) {
+            Font=SystemFonts.MessageBoxFont;
+            Text=title+" - WordCalc";
+            StartPosition=FormStartPosition.CenterScreen;
+            FormBorderStyle=FormBorderStyle.FixedDialog;
+            MaximizeBox=MinimizeBox=false;
+            ShowInTaskbar=false;
+            ShowIcon=false;
+            AutoScaleMode=AutoScaleMode.Dpi;
+            AutoScaleDimensions=new SizeF(96,96);
+            AutoScroll=true;
+            ClientSize=new Size(width,height);
+            Load+=delegate {
+                if(StartPosition==FormStartPosition.CenterScreen) {
+                    var owner=GetWindow(Handle,4); // GW_OWNER
+                    var area=Screen.FromHandle(owner==IntPtr.Zero?Handle:owner).WorkingArea;
+                    Size=new Size(Math.Min(Width,area.Width),Math.Min(Height,area.Height));
+                    Location=new Point(area.Left+(area.Width-Width)/2,area.Top+(area.Height-Height)/2);
+                }
+            };
+        }
+        [DllImport("user32.dll")]
+        static extern IntPtr GetWindow(IntPtr hwnd,int command);
+
+        protected T Place<T>(T control,int x,int y,int w,int h) where T:Control {
+            // Use Windows GDI for captions, buttons and checkboxes without changing Word's process defaults.
+            var label=control as Label;
+            if(label!=null) label.UseCompatibleTextRendering=false;
+            var button=control as ButtonBase;
+            if(button!=null) button.UseCompatibleTextRendering=false;
+            control.SetBounds(x,y,w,h); Controls.Add(control); return control;
+        }
+        protected Label Caption(string text,int x,int y,int w) {
+            return Place(new Label{Text=text,AutoEllipsis=true,UseMnemonic=false},x,y,w,23);
+        }
+        protected Button ActionButton(string title,int x,int y,int w,Action click) {
+            var b=Place(new Button{Text=title,UseVisualStyleBackColor=true,UseMnemonic=false},x,y,w,26);
+            if(click!=null) b.Click+=delegate {click();};
+            return b;
+        }
+        protected Button Cancel(int x,int y) {
+            var b=ActionButton("Cancel",x,y,94,null);
+            b.DialogResult=DialogResult.Cancel; CancelButton=b; return b;
+        }
+        protected void Warn(Exception ex) {Notice.Info(this,"WordCalc",ex.Message);}
+    }
+
+    internal sealed class Notice : Dialog {
+        internal Notice(string title,string message,string action) : base(title,432,90) {
+            Text=title=="WordCalc"?title:Text;
+            const int margin=14, width=404, maxHeight=110;
+            var label=Caption(message,margin,margin,width);
+            int height=label.GetPreferredSize(new Size(width,0)).Height;
+            if(height>maxHeight) {
+                label.Visible=false;
+                height=maxHeight;
+                Input(new TextBox{Text=message,Multiline=true,ScrollBars=ScrollBars.Vertical,ReadOnly=true},margin,margin,width,height);
+            } else label.Height=height;
+            int buttons=margin+height+14;
+            ClientSize=new Size(ClientSize.Width,buttons+26+margin);
+            var ok=ActionButton(action??"OK",action==null?324:222,buttons,94,null);
+            ok.DialogResult=DialogResult.OK;
+            if(action!=null) AcceptButton=Cancel(324,buttons);
+            else { AcceptButton=ok; CancelButton=ok; }
+        }
+        internal static void Info(IWin32Window owner,string title,string message) {
+            using(var dlg=new Notice(title,message,null)) dlg.ShowDialog(owner);
+        }
+        internal static bool Confirm(IWin32Window owner,string title,string message,string action) {
+            using(var dlg=new Notice(title,message,action)) return dlg.ShowDialog(owner)==DialogResult.OK;
+        }
+    }
+
+    internal class Editor : Dialog {
+        readonly TextBox name,input;
+        readonly Field field;
+        readonly Func<bool,Result> evaluate;
+        readonly Timer debounce=new Timer {Interval=180};
+        readonly ToolTip tips=new ToolTip();
+        Action readFormat;
+        Equation math;
+        CheckBox mode;
+        TextBox preview;
+        public Result Output;
+        static FunctionInfo[] catalog;
+        public Editor(Field f,List<Field> fields,Func<bool,Result> prepare)
+            : base((f.id=="new"?"Insert ":"Edit ")+(f.calc?"Calculation":"Variable"),f.calc?786:510,f.calc?598:232) {
+            field=f; evaluate=prepare;
+            int w=ClientSize.Width;
+            Caption(f.calc?"Calculation name (optional)":"Variable name",18,14,300);
+            name=Input(new TextBox{Text=f.name,MaxLength=40,AccessibleName="Name"},18,38,f.calc?372:w-36,25);
+            if(f.calc) {
+                Caption("Result",18,75,180).Height=19;
+                preview=Input(new TextBox{ReadOnly=true,TabStop=false,AccessibleName="Result",
+                    BackColor=SystemColors.Window},18,96,w-36,25);
+            }
+            Caption(f.calc?"Formula":"Value",18,f.calc?131:79,180);
+            input=Input(new TextBox{Text=f.calc?f.expression:f.text,MaxLength=4096,HideSelection=false,
+                AccessibleName=f.calc?"Formula":"Value"},18,f.calc?154:102,w-36,25);
+            if(!f.calc) Caption("Start with a letter, underscore, or copy prefix such as 2__.",18,140,w-36);
+            if(f.calc) {
+                BuildFormula(fields);
+                ActiveControl=input;
+            }
+            int bottom=ClientSize.Height-51;
+            Cancel(w-220,bottom);
+            AcceptButton=ActionButton(f.id=="new"?"Insert":"Save",w-114,bottom,96,Save);
+            if(f.calc) {
+                debounce.Tick+=delegate {debounce.Stop(); Preview();};
+                foreach(Control c in Controls) {
+                    var edit=c is InputFrame?c.Controls[0]:c;
+                    if(edit!=preview && (edit is TextBox || edit is ComboBox)) edit.TextChanged+=Queue;
+                    if(c is CheckBox) ((CheckBox)c).CheckedChanged+=Queue;
+                }
+                Shown+=delegate {input.Select(input.TextLength,0);Preview();};
+            }
+        }
+        void Queue(object sender,EventArgs e) {debounce.Stop();debounce.Start();}
+        void ReadInput() {
+            field.name=name.Text.Trim();
+            if(field.calc) {field.expression=input.Text; field.visual=mode.Checked; readFormat();}
+            else field.text=input.Text;
+        }
+        void Save() {
+            try {
+                ReadInput();
+                if(field.calc && field.expression.Contains("□")) throw new Exception("Fill in the remaining boxes. Press Tab to select the next box.");
+                Output=evaluate(false);
+                DialogResult=DialogResult.OK;
+            } catch(Exception ex) {Warn(ex);}
+        }
+        void Preview() {
+            try {
+                ReadInput();
+                if(input.Text.Trim()=="") {math.ShowTree(null);preview.Text="—"; return;}
+                var result=evaluate(true);
+                math.ShowTree(result);
+                var item=result.fields.First(f=>f.id==field.id);
+                var issue=result.problems.FirstOrDefault(p=>p.controlId==field.id);
+                preview.Text=input.Text.Contains("□")?"Fill in the boxes. Press Tab to move between them.":
+                    item.display+(issue==null?"":"    "+issue.message);
+            } catch(Exception ex) {math.ShowTree(null);preview.Text=ex.Message;}
+        }
+        void Insert(string text) {
+            debounce.Stop();
+            int start=input.SelectionStart;
+            var selected=input.SelectedText;
+            int slot=text.IndexOf('□');
+            if(slot>=0 && selected.Length>0 && selected!="□")
+                text=text.Remove(slot,1).Insert(slot,selected);
+            input.SelectedText=text;
+            input.Focus();
+            slot=text.IndexOf('□');
+            if(slot>=0) input.Select(start+slot,1);
+            else input.Select(start+text.Length,0);
+            debounce.Stop();
+            Preview();
+        }
+        protected override bool ProcessCmdKey(ref Message msg,Keys keys) {
+            if(input.Focused && field.calc && keys==Keys.Tab && input.Text.Contains("□")) {
+                int pos=input.Text.IndexOf('□',input.SelectionStart+input.SelectionLength);
+                input.Select(pos<0?input.Text.IndexOf('□'):pos,1);return true;
+            }
+            return base.ProcessCmdKey(ref msg,keys);
+        }
+        ComboBox Pick(int x,int y,int width,string label) {
+            return Place(new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName=label},x,y,width,28);
+        }
+        void BuildFormula(List<Field> fields) {
+            Caption("Variables and named results",408,14,330);
+            var names=Pick(408,38,260,"References");
+            foreach(var f in fields.Where(x=>x.id!=field.id && !String.IsNullOrEmpty(x.name))) names.Items.Add(f.name);
+            if(names.Items.Count>0) names.SelectedIndex=0;
+            ActionButton("Insert",678,36,90,()=>Insert(names.Text)).Enabled=names.Items.Count>0;
+            math=Place(new Equation(input){BackColor=SystemColors.Window},18,193,750,109);
+            mode=Place(new CheckBox{Text="Visual math",Checked=true},645,125,123,25);
+            var hint=Caption("Click a term to select it. Enter a formula directly or choose a template.",18,310,750);
+            var mathTools=new List<Button>();
+            var textTools=new List<Button>();
+            input.KeyPress+=(sender,e)=>{
+                if(!mode.Checked || (e.KeyChar!='/' && e.KeyChar!='^')) return;
+                int pos=input.SelectionStart;
+                if(pos==0 || input.SelectionLength>0 || input.Text.Substring(0,pos).Count(ch=>ch=='"')%2!=0) return;
+                if(pos==input.Text.Length && (Char.IsLetterOrDigit(input.Text[pos-1]) || input.Text[pos-1]==')')) {
+                    e.Handled=true;
+                    Insert(e.KeyChar+"□");
+                }
+            };
+            mode.CheckedChanged+=delegate {
+                foreach(var b in mathTools) b.Visible=mode.Checked;
+                foreach(var b in textTools) b.Visible=!mode.Checked;
+                math.Visible=mode.Checked;
+                input.Multiline=!mode.Checked;
+                input.Parent.Height=mode.Checked?name.Parent.Height:math.Bottom-input.Parent.Top;
+                input.ScrollBars=mode.Checked?ScrollBars.None:ScrollBars.Vertical;
+                hint.Text=mode.Checked?"Click a term to select it. Tab moves between boxes.":"Text mode. Use * for multiplication and ^ for powers.";
+                input.Focus();
+            };
+            string[] labels={"½","xⁿ","√","ⁿ√","|x|","( )","Σ","∫","d/dx","×","÷","+","−","%","π"};
+            string[] templates={"(□)/(□)","(□)^(□)","SQRT(□)","ROOT(□, □)","ABS(□)","(□)","SIGMA(i, □, □, □)","INTEGRAL(x, □, □, □)","DERIVATIVE(x, □)","*","/","+","-","%","PI()"};
+            for(int i=0;i<templates.Length;i++) {
+                string template=templates[i];
+                var b=ActionButton(labels[i],18+i*50,336,46,()=>Insert(template));
+                tips.SetToolTip(b,template);
+                mathTools.Add(b);
+            }
+            string[] tokens={"+","-","*","/","^","%","(",")","&","=","<>","<",">","<=",">=","TRUE","FALSE"};
+            int left=18;
+            foreach(string token in tokens) {
+                string value=token;
+                int width=value.Length>2?65:41;
+                var b=ActionButton(value,left,336,width-3,()=>Insert(value));
+                b.Visible=false; textTools.Add(b); left+=width;
+            }
+            if(catalog==null) catalog=Engine.Run(new List<Field>(),null,null,false,true).functions;
+            var group=Pick(18,384,171,"Function category");
+            var function=Pick(199,384,441,"Function signature");
+            var description=Caption("",18,419,750);
+            FunctionInfo[] choices=null;
+            function.SelectedIndexChanged+=delegate {
+                if(function.SelectedIndex>=0) description.Text=choices[function.SelectedIndex].description;
+            };
+            group.SelectedIndexChanged+=delegate {
+                choices=catalog.Where(fn=>fn.group==group.Text).ToArray();
+                function.Items.Clear();
+                foreach(var fn in choices) function.Items.Add(fn.signature);
+                function.SelectedIndex=0;
+            };
+            foreach(var category in catalog.Select(fn=>fn.group).Distinct()) group.Items.Add(category);
+            group.SelectedIndex=0;
+            ActionButton("Insert function",648,382,120,()=>{
+                var fn=choices[function.SelectedIndex];
+                Insert(fn.name+"("+String.Join(", ",Enumerable.Repeat("□",fn.minArgs))+")");
+            });
+            Caption("Decimals",18,451,112);
+            var decimals=Pick(18,474,116,"Decimals");
+            decimals.Items.Add("General");
+            for(int i=0;i<=20;i++) decimals.Items.Add(i.ToString());
+            decimals.SelectedIndex=Math.Min(21,Math.Max(0,(field.format.decimals??-1)+1));
+            Caption("Prefix",154,451,297);
+            var prefix=Input(new TextBox{Text=field.format.prefix,AccessibleName="Prefix"},154,474,297,25);
+            Caption("Suffix",471,451,297);
+            var suffix=Input(new TextBox{Text=field.format.suffix,AccessibleName="Suffix"},471,474,297,25);
+            var thousands=Place(new CheckBox{Text="Thousands separator",Checked=field.format.thousands},18,512,218,26);
+            var percent=Place(new CheckBox{Text="Percentage",Checked=field.format.percent},245,512,160,26);
+            readFormat=delegate{
+                // Preserve existing documents' date metadata without displaying a date selector.
+                field.format.decimals=decimals.SelectedIndex==0?(int?)null:decimals.SelectedIndex-1;
+                field.format.prefix=prefix.Text; field.format.suffix=suffix.Text;
+                field.format.percent=percent.Checked; field.format.thousands=thousands.Checked;
+            };
+        }
+        protected override void Dispose(bool disposing) {
+            if(disposing) {debounce.Dispose();tips.Dispose();}
+            base.Dispose(disposing);
+        }
+    }
+}

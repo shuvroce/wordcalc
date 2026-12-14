@@ -40,12 +40,11 @@ function isDigit(ch: string): boolean {
   return ch >= "0" && ch <= "9";
 }
 
-function isIdentifierStart(ch: string): boolean {
-  return /[A-Za-z_]/.test(ch);
-}
+/** Only a copy prefix can precede an identifier with digits. */
+const IDENTIFIER = /^(?:[1-9]\d*__)?[A-Za-z_][A-Za-z0-9_]*/;
 
-function isIdentifierPart(ch: string): boolean {
-  return /[A-Za-z0-9_]/.test(ch);
+export function isIdentifier(text: string): boolean {
+  return IDENTIFIER.exec(text)?.[0] === text;
 }
 
 /**
@@ -63,6 +62,15 @@ export function tokenize(source: string): Token[] {
 
     if (ch === " " || ch === "\t" || ch === "\n" || ch === "\r") {
       i += 1;
+      continue;
+    }
+
+    // Check before numbers so 2__price stays one token and 2e3 stays a number.
+    const identifier = IDENTIFIER.exec(source.slice(i));
+    if (identifier) {
+      const start = i;
+      i += identifier[0].length;
+      tokens.push({ kind: "identifier", value: identifier[0], start, end: i });
       continue;
     }
 
@@ -125,14 +133,6 @@ export function tokenize(source: string): Token[] {
         throw new CalcError("#ERROR!", "Unterminated string");
       }
       tokens.push({ kind: "string", value: text, start, end: i });
-      continue;
-    }
-
-    if (isIdentifierStart(ch)) {
-      const start = i;
-      i += 1;
-      while (i < source.length && isIdentifierPart(source[i])) i += 1;
-      tokens.push({ kind: "identifier", value: source.slice(start, i), start, end: i });
       continue;
     }
 
