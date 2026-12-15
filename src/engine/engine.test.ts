@@ -125,6 +125,14 @@ describe("functions", () => {
     assert.equal(errorOf("IF(TRUE, 1/0, 2)"), "#DIV/0!");
   });
 
+  it("checks IFS pairs in order and evaluates only the selected value", () => {
+    assert.equal(evaluate("ifs(2 > 3, 1/0, 2 > 1, 7, TRUE, 8, 1/0, 9)"), 7);
+    assert.equal(evaluate("IFS(FALSE, 2, TRUE, 3)"), 3);
+    assert.equal(errorOf("IFS(FALSE, 1)"), "#N/A");
+    assert.equal(errorOf("IFS(TRUE, 1, FALSE)"), "#VALUE!");
+    assert.equal(errorOf("IFS(1/0, 1, TRUE, 2)"), "#DIV/0!");
+  });
+
   it("catches errors with IFERROR", () => {
     assert.equal(evaluate("IFERROR(1/0, 7)"), 7);
     assert.equal(evaluate("IFERROR(10/2, 7)"), 5);

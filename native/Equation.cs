@@ -98,6 +98,26 @@ namespace WordCalc {
             return new Box {width=degree.width+root.width,height=Math.Max(degree.height+4,root.height+4),
                 paint=(x,y)=>{degree.paint(x,y);root.paint(x+degree.width,y+4);}};
         }
+        static int Precedence(string op) {
+            switch(op) {
+                case "&": return 1;
+                case "+": case "-": return 2;
+                case "*": return 3;
+                case "^": return 4;
+                default: return 0; // comparisons
+            }
+        }
+        internal static bool NeedsGroup(Expression child,string parent,bool right=false) {
+            if(child.kind=="unary") return right || parent=="^" || parent=="%" || parent=="sign";
+            if(child.kind!="binary") return false;
+            string op=child.@operator;
+            // A stacked fraction already delimits its numerator and denominator.
+            if(parent=="^" || parent=="%") return true;
+            if(op=="/") return false;
+            if(parent=="sign") return Precedence(op)<3;
+            int outer=Precedence(parent), inner=Precedence(op);
+            return inner<outer || (inner==outer && (outer==0 || (right && parent=="-")));
+        }
         Box Build(Expression n,int size,bool group=false) {
             int small=Math.Max(12,size*3/4);
             Func<string,Box> text=s=>TextBoxFor(s,size);
@@ -105,20 +125,20 @@ namespace WordCalc {
             if(n.kind=="binary") {
                 string op=n.@operator;
                 if(op=="/") b=Stack(Build(n.left,small),Build(n.right,small),true);
-                else if(op=="^") b=Power(Build(n.left,size,true),Build(n.right,small));
+                else if(op=="^") b=Power(Build(n.left,size,NeedsGroup(n.left,op)),Build(n.right,small));
                 else {
                     var symbol=op=="*"?"×":op=="-"?"−":op=="<>"?"≠":op=="<="?"≤":op==">="?"≥":op;
-                    b=Row(Build(n.left,size,true),text(" "+symbol+" "),Build(n.right,size,true));
+                    b=Row(Build(n.left,size,NeedsGroup(n.left,op)),text(" "+symbol+" "),Build(n.right,size,NeedsGroup(n.right,op,true)));
                 }
-            } else if(n.kind=="unary") b=Row(text(n.@operator),Build(n.operand,size,true));
-            else if(n.kind=="percent") b=Row(Build(n.operand,size,true),text("%"));
+            } else if(n.kind=="unary") b=Row(text(n.@operator),Build(n.operand,size,NeedsGroup(n.operand,"sign")));
+            else if(n.kind=="percent") b=Row(Build(n.operand,size,NeedsGroup(n.operand,"%")),text("%"));
             else if(n.kind=="call") {
                 var a=n.args;
                 var name=n.name.ToUpperInvariant();
                 if(name=="SQRT" && a.Length==1) b=Root(Build(a[0],size),size);
                 else if(name=="ROOT" && a.Length==2) b=Root(Build(a[1],size),size,Build(a[0],small));
                 else if(name=="ABS" && a.Length==1) b=Row(text("|"),Build(a[0],size),text("|"));
-                else if(name=="POWER" && a.Length==2) b=Power(Build(a[0],size,true),Build(a[1],small));
+                else if(name=="POWER" && a.Length==2) b=Power(Build(a[0],size,NeedsGroup(a[0],"^")),Build(a[1],small));
                 else if(name=="PI" && a.Length==0) b=text("π");
                 else if(name=="DERIVATIVE" && a.Length==2)
                     b=Row(Stack(TextBoxFor("d",small),Row(TextBoxFor("d",small),Build(a[0],small)),true),text("("),Build(a[1],size),text(")"));
@@ -126,7 +146,7 @@ namespace WordCalc {
                     bool sum=name=="SIGMA";
                     Box lower=sum?Row(Build(a[0],small),TextBoxFor("=",small),Build(a[1],small)):Build(a[1],small);
                     Box limits=Stack(Build(a[2],small),Stack(text(sum?"∑":"∫"),lower,false),false);
-                    b=Row(limits,text("("),Build(a[3],size),text(")"));
+                    b=Row(limits,Build(a[3],size,NeedsGroup(a[3],"*")));
                     if(!sum) b=Row(b,text(" d"),Build(a[0],size));
                 } else {
                     var args=new List<Box>{text(name+"(")};
@@ -137,7 +157,7 @@ namespace WordCalc {
                     args.Add(text(")")); b=Row(args.ToArray());
                 }
             } else b=text(source.Substring(offset+n.start,n.end-n.start));
-            if(group && (n.kind=="binary" || n.kind=="unary")) b=Row(text("("),b,text(")"));
+            if(group) b=Row(text("("),b,text(")"));
             var paint=b.paint;
             b.paint=(x,y)=>{
                 var area=new Rectangle(x,y,b.width,b.height);

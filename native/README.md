@@ -1,6 +1,6 @@
 # WordCalc 1.9 for Windows
 
-Save your work, close Word and run **WordCalc-Setup-1.9.2.exe**. If you
+Save your work, close Word and run **WordCalc-Setup-1.9.3.exe**. If you
 downloaded the ZIP, extract it first. Setup installs for your Windows account
 and updates earlier native versions in place.
 
@@ -31,6 +31,9 @@ Tested on 64-bit Windows with desktop Word 16. Installation is per user under
 
 ## Formula editor
 
+Use `IFS(Units >= 10, 20, Units >= 5, 10, TRUE, 0)` to return the first matching
+value. A final `TRUE` pair supplies a default. Without a match, IFS returns `#N/A`.
+
 Select **Visual math** to see typeset math. Click a term to select it in the
 formula, then type a replacement or choose a variable or named result.
 Select text before clicking a template to wrap the selection. Tab advances
@@ -38,7 +41,7 @@ to the next empty box. The templates include fractions, powers, roots,
 absolute values, parentheses, sums, integrals and derivatives.
 
 Clear **Visual math** for multiline text editing and the comparison, text
-join and Boolean buttons. Both modes include all 46 functions grouped by
+join and Boolean buttons. Both modes include all 47 functions grouped by
 category with signatures and descriptions. Change decimals, grouping,
 percentage, prefix or suffix to preview the displayed result in **Result** above
 the formula. Existing date formats are preserved when editing old calculations.
@@ -60,7 +63,7 @@ removing the field and its text.
 
 ## Home ribbon
 
-- **Highlight** toggles turquoise marks on variables and green marks on
+- **Highlight** toggles turquoise marks on variables and Gray 25% marks on
   results. Applying highlights can replace existing highlighting.
 - **Flatten** converts calculations to ordinary text and can include variables.
   Check the results and save a copy first.

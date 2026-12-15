@@ -127,7 +127,7 @@ export function evaluate(node: Node, context: EvalContext): Scalar {
 function evaluateCall(node: Extract<Node, { kind: "call" }>, context: EvalContext): Scalar {
   const name = node.name.toUpperCase();
 
-  // IF and IFERROR must not evaluate the branch they do not take, otherwise an
+  // IF, IFS and IFERROR must not evaluate the branch they do not take, otherwise an
   // error in the unused branch would leak into the result.
   if (name === "IF") {
     if (node.args.length < 2 || node.args.length > 3) {
@@ -136,6 +136,18 @@ function evaluateCall(node: Extract<Node, { kind: "call" }>, context: EvalContex
     const condition = toBoolean(evaluate(node.args[0], context), "IF condition");
     if (condition) return evaluate(node.args[1], context);
     return node.args.length === 3 ? evaluate(node.args[2], context) : false;
+  }
+
+  if (name === "IFS") {
+    if (!node.args.length || node.args.length % 2 !== 0) {
+      throw new CalcError("#VALUE!", "IFS expects pairs of tests and values");
+    }
+    for (let i = 0; i < node.args.length; i += 2) {
+      if (toBoolean(evaluate(node.args[i], context), "IFS condition")) {
+        return evaluate(node.args[i + 1], context);
+      }
+    }
+    throw new CalcError("#N/A", "No IFS condition was true");
   }
 
   if (name === "IFERROR") {

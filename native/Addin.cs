@@ -7,7 +7,7 @@ using Office = Microsoft.Office.Core;
 [assembly: ComVisible(false)]
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("WordTest")]
 [assembly: System.Reflection.AssemblyCompany("Md. Akram Hossain")]
-[assembly: System.Reflection.AssemblyVersion("1.9.2.0")]
+[assembly: System.Reflection.AssemblyVersion("1.9.3.0")]
 namespace WordCalc {
     [ComVisible(true), Guid("704BE5A9-E298-4270-8101-30DAC6BBF379"), InterfaceType(ComInterfaceType.InterfaceIsIDispatch)]
     public interface IButtons {

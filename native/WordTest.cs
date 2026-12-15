@@ -183,6 +183,13 @@ namespace WordCalc {
                     throw new Exception("Dialog did not open at screen center.");
                 dlg.Close();
             }
+            var sum=new Expression {kind="binary",@operator="+"};
+            var product=new Expression {kind="binary",@operator="*"};
+            var fraction=new Expression {kind="binary",@operator="/"};
+            if(Equation.NeedsGroup(product,"+") || Equation.NeedsGroup(sum,"+",true) ||
+               Equation.NeedsGroup(fraction,"*") || !Equation.NeedsGroup(sum,"*") ||
+               !Equation.NeedsGroup(sum,"-",true) || !Equation.NeedsGroup(product,"^"))
+                throw new Exception("Incorrect equation grouping.");
             var ribbon=new System.Xml.XmlDocument();
             ribbon.LoadXml(new Addin().GetCustomUI(""));
             if(ribbon.GetElementsByTagName("button").Count!=7) throw new Exception("Ribbon button count");
@@ -264,6 +271,8 @@ namespace WordCalc {
                 var view=new DocumentData(doc);
                 var units=view.Inspect().fields[0];
                 view.Highlight(true);
+                if(doc.ContentControls[2].Range.HighlightColorIndex!=Word.WdColorIndex.wdGray25)
+                    throw new Exception("Expected Gray 25% on calculation.");
                 CheckFieldBoxes(doc);
                 if(!view.Highlighted || !doc.ContentControls[2].LockContents) throw new Exception("Highlight failed.");
                 view.Highlight(false);

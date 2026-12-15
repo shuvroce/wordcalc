@@ -6,6 +6,7 @@
  */
 export type ErrorCode =
   | "#NAME?"
+  | "#N/A"
   | "#REF!"
   | "#VALUE!"
   | "#DIV/0!"

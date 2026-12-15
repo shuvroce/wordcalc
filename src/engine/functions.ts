@@ -315,6 +315,14 @@ const DEFINITIONS: FunctionInfo[] = [
     lazy: true,
   },
   {
+    name: "IFS",
+    minArgs: 2,
+    maxArgs: Number.POSITIVE_INFINITY,
+    signature: "IFS(test1, value1, [test2, value2], ...)",
+    description: "Returns the first value whose test is TRUE. Use TRUE as the last test for a default.",
+    lazy: true,
+  },
+  {
     name: "AND",
     minArgs: 1,
     maxArgs: Number.POSITIVE_INFINITY,

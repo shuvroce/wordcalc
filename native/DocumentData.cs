@@ -191,17 +191,22 @@ namespace WordCalc {
             }
             return count;
         }
+        static Word.WdColorIndex HighlightColor(Field field) {
+            return field.calc?Word.WdColorIndex.wdGray25:Word.WdColorIndex.wdTurquoise;
+        }
+        static bool IsHighlighted(Field field,Word.WdColorIndex color) {
+            return color==HighlightColor(field) || (field.calc && color==Word.WdColorIndex.wdBrightGreen);
+        }
         internal bool Highlighted {
-            get {return fields.Any(f=>controls[f.id].Range.HighlightColorIndex==
-                (f.calc?Word.WdColorIndex.wdBrightGreen:Word.WdColorIndex.wdTurquoise));}
+            get {return fields.Any(f=>IsHighlighted(f,controls[f.id].Range.HighlightColorIndex));}
         }
         internal void Highlight(bool enabled) {
             foreach(var item in fields) {
                 var cc=controls[item.id];
                 if(!item.calc || !String.IsNullOrEmpty(item.expression)) Save(item,cc);
                 Unlocked(cc,delegate {
-                    var color=item.calc?Word.WdColorIndex.wdBrightGreen:Word.WdColorIndex.wdTurquoise;
-                    if(enabled || cc.Range.HighlightColorIndex==color)
+                    var color=HighlightColor(item);
+                    if(enabled || IsHighlighted(item,cc.Range.HighlightColorIndex))
                         cc.Range.HighlightColorIndex=enabled?color:Word.WdColorIndex.wdNoHighlight;
                 });
             }

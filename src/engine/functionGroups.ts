@@ -16,7 +16,7 @@ export const FUNCTION_GROUPS: FunctionGroup[] = [
   },
   { header: "Calculus", names: ["SIGMA", "INTEGRAL", "DERIVATIVE"] },
   { header: "Rounding", names: ["ROUND", "ROUNDUP", "ROUNDDOWN", "INT"] },
-  { header: "Logic", names: ["IF", "AND", "OR", "NOT", "IFERROR"] },
+  { header: "Logic", names: ["IF", "IFS", "AND", "OR", "NOT", "IFERROR"] },
   { header: "Text", names: ["CONCAT", "LEFT", "RIGHT", "MID", "LEN", "UPPER", "LOWER", "TRIM", "TEXT"] },
   { header: "Date & constants", names: ["TODAY", "DATE", "YEAR", "MONTH", "DAY", "PI"] },
 ];
