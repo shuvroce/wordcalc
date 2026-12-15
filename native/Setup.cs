@@ -9,7 +9,7 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("WordCalc")]
 [assembly: AssemblyDescription("Offline calculations for Microsoft Word")]
 [assembly: AssemblyCompany("Md. Akram Hossain")]
-[assembly: AssemblyVersion("1.9.6.0")]
+[assembly: AssemblyVersion("1.9.8.0")]
 
 namespace WordCalc {
     internal static class Setup {

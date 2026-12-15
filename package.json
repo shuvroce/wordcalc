@@ -1,6 +1,6 @@
 {
   "name": "wordcalc",
-  "version": "1.9.6",
+  "version": "1.9.8",
   "private": true,
   "type": "module",
   "description": "Native Windows COM add-in for inline variables and calculations in Microsoft Word",

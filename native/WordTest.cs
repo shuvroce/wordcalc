@@ -8,10 +8,13 @@ using Word = Microsoft.Office.Interop.Word;
 
 namespace WordCalc {
     class WordTest {
-        static void CheckFieldBoxes(Word.Document doc) {
-            foreach(Word.ContentControl field in doc.ContentControls)
-                if(field.Appearance!=Word.WdContentControlAppearance.wdContentControlBoundingBox || !String.IsNullOrEmpty(field.Title))
-                    throw new Exception("Expected a field box without a visible title.");
+        static void CheckFieldBoxes(Word.Document doc,params string[] names) {
+            if(doc.ContentControls.Count!=names.Length) throw new Exception("Unexpected field count.");
+            for(int i=0;i<names.Length;i++) {
+                var field=doc.ContentControls[i+1];
+                if(field.Appearance!=Word.WdContentControlAppearance.wdContentControlBoundingBox || (field.Title??"")!=names[i])
+                    throw new Exception("Expected field title '"+names[i]+"', got '"+field.Title+"'.");
+            }
         }
         static void Render(System.Windows.Forms.Form form,string file) {
             using(form) {
@@ -176,6 +179,51 @@ namespace WordCalc {
                 System.Threading.Thread.Sleep(50);
             }
         }
+        static void CheckCalculationCopies(Word.Application app) {
+            var source=app.Documents.Add();
+            try {
+                source.Content.Text="Start    End";
+                foreach(var name in new[]{"Gross","Net"}) {
+                    int end=source.Content.End-1;
+                    source.Range(end,end).Select();
+                    var data=new DocumentData(source);
+                    var field=new Field{id="new",calc=true,name=name,expression="12345/10",
+                        format=new Format{decimals=name=="Gross"?1:4,thousands=true,prefix="$",suffix=" USD"}};
+                    data.Commit(data.Prepare(field,null),field,false);
+                    source.Range(source.Content.End-1,source.Content.End-1).InsertAfter("  ");
+                }
+                var original=source.ContentControls[2];
+                var range=source.Range(original.Range.Start-1,original.Range.End+1);
+                source.Range(0,0).FormattedText=range.FormattedText;
+                var pasted=source.ContentControls[1];
+                var dataAfterPaste=new DocumentData(source);
+                var preview=dataAfterPaste.Inspect().fields[0];
+                if(preview.name!="2__Net" || preview.format.decimals!=4) throw new Exception("Copy preview lost metadata.");
+                var net=dataAfterPaste.Find(original.ID);
+                var edited=net.Copy();
+                edited.format.decimals=0;
+                var editPreview=dataAfterPaste.Prepare(edited,net,true);
+                if(editPreview.fields[0].format.decimals!=4 || editPreview.fields[2].format.decimals!=0)
+                    throw new Exception("Original and copied formats were not independent.");
+                dataAfterPaste.Calculate(false);
+                CheckFieldBoxes(source,"2__Net","Gross","Net");
+                if(pasted.Range.Text!="$1,234.5000 USD") throw new Exception("Paste before original: "+pasted.Range.Text);
+                var target=app.Documents.Add();
+                try {
+                    target.Range(0,0).FormattedText=source.Range(original.Range.Start-1,original.Range.End+1).FormattedText;
+                    var result=new DocumentData(target).Calculate(false).fields.Single();
+                    if(result.name!="Net" || result.format.decimals!=4 || result.display!="$1,234.5000 USD")
+                        throw new Exception("Cross-document copy: "+result.name+" "+result.display);
+                    CheckFieldBoxes(target,"Net");
+                } finally { CloseTestDocument(target); }
+                // Simulate an earlier build's formula-only tag before migration.
+                var old=source.ContentControls.Add(Word.WdContentControlType.wdContentControlText,source.Range(0,0));
+                old.Tag="wc2:c:12345/10"; old.Title="Net";
+                var migrated=new DocumentData(source).Calculate(false).fields[0];
+                if(migrated.name!="3__Net" || migrated.format.decimals!=4) throw new Exception("Legacy paste recovery.");
+                Console.WriteLine("Named calculation copies and decimal formats passed.");
+            } finally { CloseTestDocument(source); }
+        }
         [STAThread] static int Main() {
             Application.EnableVisualStyles();
             using(var dlg=new FlattenDialog()) {
@@ -252,7 +300,7 @@ namespace WordCalc {
                    total.Range.HighlightColorIndex!=Word.WdColorIndex.wdGray25)
                     throw new Exception("New fields did not inherit highlighting.");
                 new DocumentData(doc).Highlight(false);
-                CheckFieldBoxes(doc);
+                CheckFieldBoxes(doc,"Units","");
                 if(total.Range.Text!="42" || !total.LockContents) throw new Exception("Expected locked 42, got "+total.Range.Text);
                 // Connect the build under test only while exercising automatic updates.
                 var testAddin=new Addin();
@@ -280,7 +328,7 @@ namespace WordCalc {
                 doc.SaveAs2(file,Word.WdSaveFormat.wdFormatXMLDocument,AddToRecentFiles:false);
                 CloseTestDocument(doc);
                 doc=app.Documents.Open(file,AddToRecentFiles:false);
-                CheckFieldBoxes(doc);
+                CheckFieldBoxes(doc,"Units","");
                 doc.ContentControls[1].Tag="v";
                 doc.ContentControls[1].Title="WordCalc variable: Units";
                 doc.ContentControls[2].Tag="c";
@@ -288,7 +336,7 @@ namespace WordCalc {
                 foreach(Word.ContentControl control in doc.ContentControls)
                     control.Appearance=Word.WdContentControlAppearance.wdContentControlHidden;
                 new DocumentData(doc).Calculate(false);
-                CheckFieldBoxes(doc);
+                CheckFieldBoxes(doc,"Units","");
                 var text=doc.Content.Text;
                 Console.WriteLine(text);
                 if(!text.Contains("72.00")) throw new Exception("Persistence failed.");
@@ -297,10 +345,10 @@ namespace WordCalc {
                 view.Highlight(true);
                 if(doc.ContentControls[2].Range.HighlightColorIndex!=Word.WdColorIndex.wdGray25)
                     throw new Exception("Expected Gray 25% on calculation.");
-                CheckFieldBoxes(doc);
+                CheckFieldBoxes(doc,"Units","");
                 if(!view.Highlighted || !doc.ContentControls[2].LockContents) throw new Exception("Highlight failed.");
                 view.Highlight(false);
-                CheckFieldBoxes(doc);
+                CheckFieldBoxes(doc,"Units","");
                 if(view.Highlighted) throw new Exception("Clear highlights failed.");
                 var renamed=units.Copy(); renamed.name="CountA";
                 view.Commit(view.Prepare(renamed,units),renamed,false);
@@ -309,14 +357,16 @@ namespace WordCalc {
                 view=new DocumentData(doc);
                 var rewritten=view.Calculate(false);
                 if(rewritten.fields[1].expression!="CountA*8" || rewritten.fields[1].display!="88.00") throw new Exception("Rename failed.");
+                CheckFieldBoxes(doc,"CountA","");
                 view.Reveal(units.id);
                 doc.Range(0,0).Select();
                 doc.ContentControls[1].Tag="";
                 doc.ContentControls[2].Tag="";
                 doc.Variables.Add("WordCalc_12345678901","{}");
                 Console.WriteLine(new DocumentData(doc).Repair());
-                if(doc.ContentControls[1].Tag!="wc2:v:CountA" || doc.ContentControls[2].Tag!="wc2:c:CountA*8") throw new Exception("Tag repair failed.");
+                if(doc.ContentControls[1].Tag!="wc2:v:CountA" || !doc.ContentControls[2].Tag.StartsWith("wc3:c:")) throw new Exception("Tag repair failed.");
                 if(doc.Variables.Cast<Word.Variable>().Any(x=>x.Name=="WordCalc_12345678901")) throw new Exception("Orphan metadata");
+                CheckFieldBoxes(doc,"CountA","");
                 DrawDialogs(doc);
                 if(!doc.Content.Text.Contains("96.00")) throw new Exception("Inline edit was not applied");
                 Console.WriteLine("Native dialog controls passed.");
@@ -334,12 +384,12 @@ namespace WordCalc {
                 fallback.Tag="wc1:c"; fallback.Title="=6*7";
                 view=new DocumentData(doc);
                 Console.WriteLine(view.Repair());
-                if(fallback.Range.Text!="42" || fallback.Tag!="wc2:c:6*7") throw new Exception("Formula recovery");
+                if(fallback.Range.Text!="42" || !fallback.Tag.StartsWith("wc3:c:")) throw new Exception("Formula recovery");
                 doc.Variables["WordCalc_"+fallback.ID].Delete();
                 view=new DocumentData(doc);
                 if(view.Find(fallback.ID).expression!="6*7") throw new Exception("Missing tag backup.");
                 view.Repair();
-                CheckFieldBoxes(doc);
+                CheckFieldBoxes(doc,"");
                 view.Remove(view.Find(fallback.ID),true);
                 if(!doc.Content.Text.StartsWith("42")) throw new Exception("Unlink failed");
                 var longFormula=new Field{id="new",calc=true,expression=String.Join("+",Enumerable.Repeat("2",45))};
@@ -351,7 +401,7 @@ namespace WordCalc {
                 new DocumentData(doc).Calculate(false);
                 if(copy.Range.Text!="90" || new DocumentData(doc).Find(copy.ID).expression!=longFormula.expression)
                     throw new Exception("Long formula copy lost data.");
-                CheckFieldBoxes(doc);
+                CheckFieldBoxes(doc,"","2__result");
                 if(new DocumentData(doc).Find(copy.ID).name!="2__result") throw new Exception("Copied unnamed calculation.");
                 var cost=new Field{id="new",name="cost",text="7"};
                 doc.Range(0,0).Select();
@@ -382,6 +432,7 @@ namespace WordCalc {
                 var xml="<we:property xmlns:we='http://schemas.microsoft.com/office/webextensions/webextension/2010/11' name='wordcalc.v1' value='"+Engine.Json.Serialize(json)+"'/>";
                 var legacy=DocumentData.Legacy(xml)["99"];
                 if(legacy.name!="area" || legacy.format.decimals!=3) throw new Exception("Legacy metadata");
+                CheckCalculationCopies(app);
                 Console.WriteLine("Document integration tests passed.");
                 return 0;
             } catch(Exception ex) { Console.WriteLine(ex); return 1; }

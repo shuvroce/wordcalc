@@ -1,6 +1,6 @@
 # WordCalc 1.9 for Windows
 
-Save your work, close Word and run **WordCalc-Setup-1.9.6.exe**. If you
+Save your work, close Word and run **WordCalc-Setup-1.9.8.exe**. If you
 downloaded the ZIP, extract it first. Setup installs for your Windows account
 and updates earlier native versions in place.
 
@@ -85,14 +85,17 @@ The dialogs use the light Windows appearance and open centered on the current sc
 
 ## Existing documents
 
-Click **Recalculate** once in older documents and save them to restore the
-field boxes without the title popups. **Highlight** still toggles the text
+Select a field to see its name on the bounding box. Unnamed calculations have
+no title. In older documents, click **Recalculate** once and save to update
+the field titles. **Highlight** still toggles the text
 highlighting. Use WordCalc 1.7 or later for formulas with number-prefixed names.
 
 Save as .docx. Fields belong in the document body, including tables. Native
 formulas, names and formats use Word document variables. Content control tags
-carry variable names and short formulas. Long formulas use a reference to
-their document data, so check them if you copy fields between documents.
+carry variable names and complete calculations, including names and number
+formats. Recalculate and save older documents before copying. Copy the whole
+field, including its bounding box. Paste with formatting and recalculate in
+the destination. Referenced variables must also exist in the destination.
 
 For documents from the Office.js edition, work on a copy. WordCalc attempts
 to recover the previous wordcalc.v1 settings if Word exposes them in the

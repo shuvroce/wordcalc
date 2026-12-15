@@ -72,7 +72,11 @@ export function run(input) {
     if (!f.name) delete f.name;
   }
   const scan = {variables, calculations};
-  planDuplicateNames(scan);
+  // Resolve pasted fields after saved originals, even when pasted above them.
+  // Keep document order for the editor, results and problem list.
+  const originalsFirst = list => list.some(f => f.pendingCopy)
+    ? list.filter(f => !f.pendingCopy).concat(list.filter(f => f.pendingCopy)) : list;
+  planDuplicateNames({variables: originalsFirst(variables), calculations: originalsFirst(calculations)});
   const state = computeState(scan);
   const byId = new Map(fields.map(f => [f.id, f]));
   for (const result of state.calculations) byId.get(result.id).display = result.display;

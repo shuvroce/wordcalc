@@ -12,7 +12,7 @@ namespace WordCalc {
     }
     internal class Field {
         public string id, name = "", text = "", expression = "", display;
-        public bool calc, hasMeta, visual;
+        public bool calc, hasMeta, visual, pendingCopy;
         public object value;
         public Format format = new Format();
         public Field Copy() {

@@ -11,6 +11,7 @@ namespace WordCalc {
     internal class DocumentData {
         const string Prefix="WordCalc variable: ";
         const string VariableTag="wc2:v:", FormulaTag="wc2:c:", ReferenceTag="wc2:ref:";
+        const string PortableTag="wc3:c:";
         const string HighlightKey="WordCalc_Highlight";
         Word.Variable highlightSetting;
         readonly Word.Document doc;
@@ -63,11 +64,13 @@ namespace WordCalc {
                 if(variable) {
                     f.name=tag.StartsWith(VariableTag)?tag.Substring(VariableTag.Length):
                         tag.StartsWith("wc1:v:")?tag.Substring(6):title.Substring(Prefix.Length).Trim();
-                } else if(tag=="" && title=="" && backup.StartsWith(VariableTag)) {
+                } else if(tag=="" && backup.StartsWith(VariableTag)) {
                     f.name=backup.Substring(VariableTag.Length);
-                } else if(tag.StartsWith(FormulaTag) || tag.StartsWith(ReferenceTag) || tag=="wc1:c" || (tag=="c" && title=="") ||
+                } else if(tag.StartsWith(PortableTag) || tag.StartsWith(FormulaTag) || tag.StartsWith(ReferenceTag) || tag=="wc1:c" || (tag=="c" && title=="") ||
                         ((tag=="c" || tag=="") && (title.StartsWith("=") || backup!=""))) {
-                    // A pasted long calculation carries the original control ID until its first update.
+                    // Word changes the control ID on paste. The tag travels with the field.
+                    if(backup=="" && tag.StartsWith(PortableTag)) backup=tag.Substring(PortableTag.Length);
+                    // Previous versions used a source ID for long formulas.
                     if(backup=="" && tag.StartsWith(ReferenceTag)) {
                         Word.Variable source;
                         if(meta.TryGetValue(Key(tag.Substring(ReferenceTag.Length)),out source)) backup=source.Value;
@@ -79,7 +82,8 @@ namespace WordCalc {
                     }
                     if(!f.hasMeta && tag.StartsWith(FormulaTag)) {
                         f.expression=tag.Substring(FormulaTag.Length);
-                    } else if(!f.hasMeta && !tag.StartsWith(ReferenceTag)) {
+                        if(!title.StartsWith("=")) f.name=title;
+                    } else if(!f.hasMeta && !tag.StartsWith(ReferenceTag) && !tag.StartsWith(PortableTag)) {
                         if(legacy==null) {
                             try { legacy=Legacy(doc.WordOpenXML); }
                             catch(Exception) { legacy=new Dictionary<string,Field>(); }
@@ -95,10 +99,22 @@ namespace WordCalc {
                     f.name=f.name??"";
                     f.format=f.format??new Format();
                 } else continue;
+                f.pendingCopy=!meta.ContainsKey(Key(id));
                 f.id=id;
                 f.text=cc.ShowingPlaceholderText?"":(cc.Range.Text??"").TrimEnd('\r','\n','\a');
                 fields.Add(f);
                 controls[id]=cc;
+            }
+            // A legacy short tag held only the formula. Match its title as well
+            // when present, since two calculations can share a formula.
+            foreach(var copy in fields.Where(f=>f.calc && !f.hasMeta && !String.IsNullOrEmpty(f.expression))) {
+                var matches=fields.Where(f=>f.calc && f.hasMeta && !f.pendingCopy &&
+                    f.expression==copy.expression && (copy.name=="" || f.name==copy.name)).Take(2).ToList();
+                if(matches.Count==1) {
+                    copy.format=matches[0].format;
+                    copy.name=matches[0].name;
+                    copy.hasMeta=true;
+                }
             }
         }
         internal string Snapshot() { return Engine.Json.Serialize(fields); }
@@ -112,22 +128,21 @@ namespace WordCalc {
         static void Write(Word.ContentControl cc,string value) {
             Unlocked(cc,delegate { cc.Range.Text=value; });
         }
-        static string Tag(Field f) {
-            if(!f.calc) return VariableTag+f.name;
-            // Keep a portable formula when it fits in Word's 64-character tag.
-            // Never evaluate a truncated expression as a backup.
-            return f.expression.Length<=64-FormulaTag.Length && f.expression.IndexOfAny(new[]{'\r','\n'})<0
-                ?FormulaTag+f.expression:ReferenceTag+f.id;
+        static string Backup(Field f) {
+            return f.calc?Engine.Json.Serialize(new {f.name,f.expression,f.format}):VariableTag+f.name;
+        }
+        static string Tag(Field f,string backup) {
+            return f.calc?PortableTag+backup:backup;
         }
         void Save(Field f,Word.ContentControl cc) {
-            string key=Key(f.id), tag=Tag(f);
-            string backup=f.calc?Engine.Json.Serialize(new {f.name,f.expression,f.format}):tag;
+            string key=Key(f.id), backup=Backup(f), tag=Tag(f,backup);
             if(meta.ContainsKey(key)) {
                 if(meta[key].Value!=backup) meta[key].Value=backup;
             } else meta[key]=doc.Variables.Add(key,backup);
-            // Word shows the title on the bounding box. Persist the data before clearing it.
+            // Word shows the title on the bounding box. Keep formulas and metadata out of it.
             if(cc.Tag!=tag) cc.Tag=tag;
-            if(!String.IsNullOrEmpty(cc.Title)) cc.Title="";
+            string title=f.name??"";
+            if((cc.Title??"")!=title) cc.Title=title;
             if(cc.Appearance!=Word.WdContentControlAppearance.wdContentControlBoundingBox)
                 cc.Appearance=Word.WdContentControlAppearance.wdContentControlBoundingBox;
             if(f.calc && !cc.LockContents) cc.LockContents=true;
@@ -168,7 +183,7 @@ namespace WordCalc {
             int tags=0,removed=0;
             foreach(var f in fields) {
                 var cc=controls[f.id];
-                if((!f.calc || !String.IsNullOrEmpty(f.expression)) && cc.Tag!=Tag(f)) tags++;
+                if((!f.calc || !String.IsNullOrEmpty(f.expression)) && cc.Tag!=Tag(f,Backup(f))) tags++;
             }
             var result=Calculate(false);
             var live=new HashSet<string>(fields.Select(f=>Key(f.id)));
@@ -220,7 +235,8 @@ namespace WordCalc {
             Unlocked(cc,delegate { cc.Range.HighlightColorIndex=color; });
         }
         internal void Highlight(bool enabled) {
-            foreach(var item in fields) {
+            var items=fields.Any(f=>f.pendingCopy)?Inspect().fields:fields;
+            foreach(var item in items) {
                 var cc=controls[item.id];
                 if(!item.calc || !String.IsNullOrEmpty(item.expression)) Save(item,cc);
                 SetHighlight(item,cc,enabled);
@@ -229,8 +245,17 @@ namespace WordCalc {
             if(highlightSetting==null) highlightSetting=doc.Variables.Add(HighlightKey,value);
             else highlightSetting.Value=value;
         }
+        // Use the same resolved names in the editor as in Manage Fields, even
+        // when the user edits an original before recalculating pasted copies.
+        List<Field> editorFields;
+        List<Field> EditorFields {
+            get {
+                if(editorFields==null) editorFields=fields.Any(f=>f.pendingCopy)?Inspect().fields:fields;
+                return editorFields;
+            }
+        }
         internal Result Prepare(Field f,Field original,bool preview=false) {
-            var list=fields.ToList();
+            var list=EditorFields.ToList();
             if(original==null) list.Add(f);
             return Engine.Run(list,f,original==null?null:original.name,preview);
         }
@@ -245,10 +270,11 @@ namespace WordCalc {
             Edit(doc,data,new Field{id="new",calc=calc},null,null);
         }
         internal void Edit(Field original,IWin32Window owner) {
+            if(original.pendingCopy) original=EditorFields.First(f=>f.id==original.id);
             Edit(doc,this,original.Copy(),original,owner);
         }
         static void Edit(Word.Document doc,DocumentData data,Field f,Field original,IWin32Window owner) {
-            using(var dialog=new Editor(f,data==null?null:data.fields,preview=>{
+            using(var dialog=new Editor(f,data==null?null:data.EditorFields,preview=>{
                 if(data==null) data=new DocumentData(doc);
                 return data.Prepare(f,original,preview);
             })) {
