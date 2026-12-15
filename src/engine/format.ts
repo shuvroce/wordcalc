@@ -45,7 +45,7 @@ const DAYS_SHORT = DAYS_LONG.map((name) => name.slice(0, 3));
 export function formatDate(serial: number, pattern: string): string {
   const { year, month, day } = serialToDateParts(serial);
   const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
-  const pad = (value: number, width = 2) => String(value).padStart(width, "0");
+  const pad = (value: number) => value < 10 ? "0" + value : String(value);
 
   return pattern.replace(
     /yyyy|yy|mmmm|mmm|mm|m|dddd|ddd|dd|d/g,

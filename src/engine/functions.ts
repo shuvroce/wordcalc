@@ -1,4 +1,4 @@
-import { generalNumber, numbersOnly, toBoolean, toNumber, toText } from "./coerce";
+import { numbersOnly, toBoolean, toNumber, toText } from "./coerce";
 import { dateToSerial, serialToDateParts, todaySerial } from "./dates";
 import { CalcError } from "./errors";
 import type { Scalar } from "./types";
@@ -9,8 +9,7 @@ export interface FunctionInfo {
   maxArgs: number;
   signature: string;
   description: string;
-  /** Handled directly by the evaluator so arguments can be evaluated lazily. */
-  lazy?: boolean;
+  /** Omitted when the evaluator handles arguments lazily. */
   call?: (args: Scalar[]) => Scalar;
 }
 
@@ -300,7 +299,6 @@ const DEFINITIONS: FunctionInfo[] = [
     maxArgs: 4,
     signature: "SIGMA(variable, start, end, expression)",
     description: "Adds an expression as a variable runs over a range.",
-    lazy: true,
   },
   {
     name: "INTEGRAL",
@@ -308,7 +306,6 @@ const DEFINITIONS: FunctionInfo[] = [
     maxArgs: 4,
     signature: "INTEGRAL(variable, lower, upper, expression)",
     description: "Approximates a definite integral numerically.",
-    lazy: true,
   },
   {
     name: "DERIVATIVE",
@@ -316,7 +313,6 @@ const DEFINITIONS: FunctionInfo[] = [
     maxArgs: 2,
     signature: "DERIVATIVE(variable, expression)",
     description: "Approximates the derivative at the variable's current value.",
-    lazy: true,
   },
   {
     name: "IF",
@@ -324,7 +320,6 @@ const DEFINITIONS: FunctionInfo[] = [
     maxArgs: 3,
     signature: "IF(test, then, [otherwise])",
     description: "Returns one value or another depending on a condition.",
-    lazy: true,
   },
   {
     name: "IFS",
@@ -332,7 +327,6 @@ const DEFINITIONS: FunctionInfo[] = [
     maxArgs: Number.POSITIVE_INFINITY,
     signature: "IFS(test1, value1, [test2, value2], ...)",
     description: "Returns the first value whose test is TRUE. Use TRUE as the last test for a default.",
-    lazy: true,
   },
   {
     name: "AND",
@@ -364,7 +358,6 @@ const DEFINITIONS: FunctionInfo[] = [
     maxArgs: 2,
     signature: "IFERROR(value, fallback)",
     description: "Returns the fallback when the value is an error.",
-    lazy: true,
   },
   {
     name: "CONCAT",
@@ -521,18 +514,12 @@ function requireSerial(value: number): number {
   return value;
 }
 
-export const FUNCTIONS: Record<string, FunctionInfo> = Object.fromEntries(
-  DEFINITIONS.map((definition) => [definition.name, definition]),
-);
-
-export const FUNCTION_NAMES: string[] = DEFINITIONS.map((definition) => definition.name);
-
-export function getFunction(name: string): FunctionInfo | undefined {
-  return FUNCTIONS[name.toUpperCase()];
-}
+export const FUNCTIONS: Record<string, FunctionInfo> = {};
+for (const definition of DEFINITIONS) FUNCTIONS[definition.name] = definition;
+export const FUNCTION_NAMES = Object.keys(FUNCTIONS);
 
 export function callFunction(name: string, args: Scalar[]): Scalar {
-  const info = getFunction(name);
+  const info = FUNCTIONS[name.toUpperCase()];
   if (!info) throw new CalcError("#NAME?", `Unknown function ${name.toUpperCase()}`);
   if (!info.call) throw new CalcError("#ERROR!", `${info.name} is handled by the evaluator`);
   if (args.length < info.minArgs || args.length > info.maxArgs) {
@@ -540,5 +527,3 @@ export function callFunction(name: string, args: Scalar[]): Scalar {
   }
   return info.call(args);
 }
-
-export { generalNumber };

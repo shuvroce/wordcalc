@@ -103,10 +103,9 @@ namespace WordCalc {
                 var doc=app.ActiveDocument;
                 if(doc.ReadOnly || doc.ProtectionType!=Word.WdProtectionType.wdNoProtection)
                     throw new Exception("WordCalc needs an editable document.");
-                if(id=="wcVariable") { DocumentData.InsertVariable(doc); return; }
-                var data=id=="wcManage"?null:new DocumentData(doc);
                 switch(id) {
-                    case "wcFormula": data.Edit(null,true); break;
+                    case "wcVariable": DocumentData.Insert(doc,false); break;
+                    case "wcFormula": DocumentData.Insert(doc,true); break;
                     case "wcManage":
                         if(manager!=null && !manager.IsDisposed && !manager.Owns(doc)) manager.Close();
                         if(manager==null || manager.IsDisposed) {
@@ -114,18 +113,18 @@ namespace WordCalc {
                             manager.Show(new WindowOwner(app.ActiveWindow.Hwnd));
                         } else manager.Activate();
                         break;
-                    case "wcUpdate": data.Calculate(true); break;
+                    case "wcUpdate": new DocumentData(doc).Calculate(true); break;
                     case "wcHighlight":
-                        data.Highlight(pressed);
+                        new DocumentData(doc).Highlight(pressed);
                         break;
                     case "wcFlatten":
                         using(var confirm=new FlattenDialog()) {
                             if(confirm.ShowDialog(new WindowOwner(app.ActiveWindow.Hwnd))==DialogResult.OK)
-                                app.StatusBar=data.Flatten(confirm.IncludeVariables)+" fields converted to plain text.";
+                                app.StatusBar=new DocumentData(doc).Flatten(confirm.IncludeVariables)+" fields converted to plain text.";
                         }
                         break;
                     case "wcRepair":
-                        Notice.Info(new WindowOwner(app.ActiveWindow.Hwnd),"Repair Document",data.Repair());
+                        Notice.Info(new WindowOwner(app.ActiveWindow.Hwnd),"Repair Document",new DocumentData(doc).Repair());
                         break;
                 }
             } catch(Exception ex) { Notice.Info(null,"WordCalc",ex.Message); }

@@ -41,13 +41,14 @@ namespace WordCalc {
             Set(WordKey,"Description","Offline variables and calculations for Word");
             Set(WordKey,"LoadBehavior",3);
         }
+        static readonly string[] RegistrationKeys={WordKey,ClassKey,Classes+ProgId};
         internal static bool Registered() {
-            foreach(string key in new[]{WordKey,ClassKey,Classes+ProgId})
+            foreach(string key in RegistrationKeys)
                 using(var k=Registry.CurrentUser.OpenSubKey(key)) if(k!=null) return true;
             return false;
         }
         internal static void Unregister() {
-            foreach(string key in new[]{WordKey,ClassKey,Classes+ProgId})
+            foreach(string key in RegistrationKeys)
                 Registry.CurrentUser.DeleteSubKeyTree(key,false);
         }
         [STAThread] static int Main(string[] args) {

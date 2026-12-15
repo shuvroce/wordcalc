@@ -134,7 +134,7 @@ namespace WordCalc {
         }
         internal Result Inspect() { return Engine.Run(fields); }
         internal Result Calculate(bool manual) {
-            var result=Engine.Run(fields);
+            var result=Inspect();
             Apply(result,null,manual);
             return result;
         }
@@ -151,13 +151,13 @@ namespace WordCalc {
                 bool missing=!meta.ContainsKey(Key(f.id)) || (f.calc && !f.hasMeta);
                 if(f.calc && missing) adopted++;
                 Save(f,cc);
-                bool changed=f.calc ? f.display!=f.text : editing && (old==null || old.text!=f.text);
-                if(!f.calc) {
-                    if(changed) Write(cc,f.text);
-                } else if(f.display!=f.text || old==null) { Write(cc,f.display); updated++; }
+                bool changed=f.calc ? old==null || f.display!=f.text : editing && (old==null || old.text!=f.text);
+                if(changed) {
+                    Write(cc,f.calc?f.display:f.text);
+                    if(f.calc) updated++;
+                }
                 if(old==null || (highlight && (changed || manual || missing))) SetHighlight(f,cc,highlight);
             }
-            result.updated=updated;
             result.adopted=adopted;
             if(manual) {
                 doc.Application.StatusBar="WordCalc updated "+updated+" fields.";
@@ -170,8 +170,7 @@ namespace WordCalc {
                 var cc=controls[f.id];
                 if((!f.calc || !String.IsNullOrEmpty(f.expression)) && cc.Tag!=Tag(f)) tags++;
             }
-            var result=Engine.Run(fields);
-            Apply(result,null,false);
+            var result=Calculate(false);
             var live=new HashSet<string>(fields.Select(f=>Key(f.id)));
             foreach(var pair in meta.Where(p=>!live.Contains(p.Key))) { pair.Value.Delete(); removed++; }
             return String.Format("Rebuilt {0} tags, recovered {1} formulas, removed {2} stale entries.",tags,result.adopted,removed);
@@ -240,30 +239,26 @@ namespace WordCalc {
             if(f.calc) throw new Exception("Edit the formula to change its result.");
             if(text!=f.text) Write(controls[id],text);
         }
-        internal static void InsertVariable(Word.Document doc) {
-            // Variable entry needs the document only when validating and saving.
-            var f=new Field{id="new"};
-            DocumentData data=null;
-            using(var dialog=new Editor(f,null,preview=>{
-                data=new DocumentData(doc);
-                return data.Prepare(f,null);
-            })) {
-                if(dialog.ShowDialog(new WindowOwner(doc.Application.ActiveWindow.Hwnd))==DialogResult.OK)
-                    data.Commit(dialog.Output,f);
-            }
+        internal static void Insert(Word.Document doc,bool calc) {
+            // Only the formula editor needs field references before the user saves.
+            var data=calc?new DocumentData(doc):null;
+            Edit(doc,data,new Field{id="new",calc=calc},null,null);
         }
-        internal void Edit(Field original,bool calc,IWin32Window owner=null) {
-            var f=original==null?new Field{id="new",calc=calc}:original.Copy();
-            Result result=null;
-            using(var dialog=new Editor(f,fields,preview=>Prepare(f,original,preview))) {
-                if(dialog.ShowDialog(owner??new WindowOwner(doc.Application.ActiveWindow.Hwnd))!=DialogResult.OK) return;
-                result=dialog.Output;
+        internal void Edit(Field original,IWin32Window owner) {
+            Edit(doc,this,original.Copy(),original,owner);
+        }
+        static void Edit(Word.Document doc,DocumentData data,Field f,Field original,IWin32Window owner) {
+            using(var dialog=new Editor(f,data==null?null:data.fields,preview=>{
+                if(data==null) data=new DocumentData(doc);
+                return data.Prepare(f,original,preview);
+            })) {
+                if(dialog.ShowDialog(owner??new WindowOwner(doc.Application.ActiveWindow.Hwnd))==DialogResult.OK)
+                    data.Commit(dialog.Output,f,owner==null);
             }
-            Commit(result,f,owner==null);
         }
         internal void Commit(Result result,Field f,bool manual=true) {
             bool inserted=f.id=="new";
-            if(f.id=="new") {
+            if(inserted) {
                 var range=doc.Application.Selection.Range;
                 if(range.StoryType!=Word.WdStoryType.wdMainTextStory || range.ParentContentControl!=null)
                     throw new Exception("Place the cursor in the document body outside an existing control.");

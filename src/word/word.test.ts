@@ -150,14 +150,13 @@ describe("pasted copies", () => {
       [],
     );
 
-    const changes = planDuplicateNames(scan);
+    planDuplicateNames(scan);
 
     assert.deepEqual(scan.variables.map((item) => item.name), [
       "price",
       "2__price",
       "3__price",
     ]);
-    assert.equal(changes.length, 2);
   });
 
   it("avoids stacked copy numbers and keeps old suffix references intact", () => {
@@ -172,7 +171,9 @@ describe("pasted copies", () => {
     planDuplicateNames(scan);
     assert.deepEqual(scan.variables.map(v => v.name), ["price__2", "2__price", "3__price"]);
     assert.equal(computeState(scan).calculations[1].display, "16");
-    assert.deepEqual(planDuplicateNames(scan), []);
+    const before = JSON.stringify(scan);
+    planDuplicateNames(scan);
+    assert.equal(JSON.stringify(scan), before);
     assert.equal(nextCopyName("price__2", new Set(["2__price"])), "3__price");
     assert.equal(nextCopyName("tax_2026", new Set()), "2__tax_2026");
   });

@@ -141,7 +141,7 @@ namespace WordCalc {
             return Selected;
         }
         void EditSelected() {
-            Run(data=>{var f=data.Find(RequireId());data.Edit(f,f.calc,this);return "";});
+            Run(data=>{data.Edit(data.Find(RequireId()),this);return "";});
         }
         void Remove() {
             string id=Selected;

@@ -21,6 +21,7 @@ export const FUNCTION_GROUPS: FunctionGroup[] = [
   { header: "Date & constants", names: ["TODAY", "DATE", "YEAR", "MONTH", "DAY", "PI"] },
 ];
 
-const GROUPED = new Set(FUNCTION_GROUPS.flatMap((group) => group.names));
+const GROUPED = new Set<string>();
+for (const group of FUNCTION_GROUPS) for (const name of group.names) GROUPED.add(name);
 
 export const UNGROUPED = FUNCTION_NAMES.filter((name) => !GROUPED.has(name));

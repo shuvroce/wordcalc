@@ -41,7 +41,7 @@ namespace WordCalc {
         public Expression tree;
         public string normalized;
         public FunctionInfo[] functions;
-        public int offset,updated,adopted;
+        public int offset,adopted;
         public string Summary { get { return String.Join(Environment.NewLine,Array.ConvertAll(problems,p=>p.message)); } }
     }
 

@@ -2,7 +2,7 @@
  * Error values understood by the calculation engine.
  *
  * These mirror the codes Excel shows in a cell. They are surfaced verbatim in
- * the document and in the task pane, so the strings must not be translated.
+ * the document and in the editor, so the strings must not be translated.
  */
 export type ErrorCode =
   | "#NAME?"
@@ -24,15 +24,6 @@ export class CalcError extends Error {
     this.code = code;
     this.detail = detail;
   }
-
-  /** Short form written into the document. */
-  get display(): string {
-    return this.code;
-  }
-}
-
-export function isCalcError(value: unknown): value is CalcError {
-  return value instanceof CalcError;
 }
 
 export function toCalcError(value: unknown): CalcError {

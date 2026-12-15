@@ -1,13 +1,6 @@
 import type { CalcField, ScanResult } from "./fields";
 import { MAX_NAME_LENGTH } from "./names";
 
-export interface NameChange {
-  kind: "variable" | "calculation";
-  id: string;
-  oldName?: string;
-  newName: string;
-}
-
 // A copy of a copy stays in the same sequence. Keep older suffix names intact
 // in the document, but use their original stem when making new copies.
 function baseName(name: string): string {
@@ -25,32 +18,25 @@ export function nextCopyName(base: string, taken: ReadonlySet<string>): string {
 }
 
 /** The first occurrence keeps its name. Copies get 2__name, 3__name, etc. */
-export function planDuplicateNames(scan: ScanResult): NameChange[] {
-  const reserved = new Set<string>();
-  for (const variable of scan.variables) reserved.add(variable.name.toLowerCase());
+export function planDuplicateNames(scan: ScanResult): void {
+  const taken = new Set<string>();
+  for (const variable of scan.variables) taken.add(variable.name.toLowerCase());
   for (const calc of scan.calculations) {
-    if (calc.name) reserved.add(calc.name.toLowerCase());
+    if (calc.name) taken.add(calc.name.toLowerCase());
   }
 
-  const taken = new Set(reserved);
-  const changes: NameChange[] = [];
-
-  const seenVariables = new Set<string>();
+  const seen = new Set<string>();
   for (const variable of scan.variables) {
     const key = variable.name.toLowerCase();
-    if (!seenVariables.has(key)) {
-      seenVariables.add(key);
+    if (!seen.has(key)) {
+      seen.add(key);
       continue;
     }
 
-    const oldName = variable.name;
-    const newName = nextCopyName(oldName, taken);
-    variable.name = newName;
-    taken.add(newName.toLowerCase());
-    changes.push({ kind: "variable", id: variable.id, oldName, newName });
+    variable.name = nextCopyName(variable.name, taken);
+    taken.add(variable.name.toLowerCase());
   }
 
-  const seenCalculations = new Set(seenVariables);
   const seenExpressions = new Map<string, CalcField>();
 
   for (const calc of scan.calculations) {
@@ -60,10 +46,10 @@ export function planDuplicateNames(scan: ScanResult): NameChange[] {
 
     if (calc.name) {
       const key = calc.name.toLowerCase();
-      if (seenCalculations.has(key)) {
+      if (seen.has(key)) {
         newName = nextCopyName(calc.name, taken);
       } else {
-        seenCalculations.add(key);
+        seen.add(key);
       }
     } else if (source) {
       newName = nextCopyName(source.name ?? "result", taken);
@@ -71,12 +57,6 @@ export function planDuplicateNames(scan: ScanResult): NameChange[] {
     }
 
     if (newName) {
-      changes.push({
-        kind: "calculation",
-        id: calc.id,
-        oldName: calc.name,
-        newName,
-      });
       calc.name = newName;
       taken.add(newName.toLowerCase());
     }
@@ -85,6 +65,4 @@ export function planDuplicateNames(scan: ScanResult): NameChange[] {
       seenExpressions.set(expressionKey, calc);
     }
   }
-
-  return changes;
 }
