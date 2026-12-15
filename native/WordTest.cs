@@ -37,6 +37,11 @@ namespace WordCalc {
                         throw new Exception("Calculation layout changed.");
                     if(!result.ReadOnly || result.Parent.Bottom>=formula.Parent.Top || result.Text!="18")
                         throw new Exception("Result field is missing, misplaced, or wrong: "+result.Text);
+                    var decimals=form.Controls.OfType<ComboBox>().Single(c=>c.AccessibleName=="Decimals");
+                    decimals.SelectedIndex=3;
+                    if(result.Text!="18.00") throw new Exception("Immediate decimals: "+result.Text);
+                    decimals.SelectedIndex=0;
+                    if(result.Text!="18") throw new Exception("Immediate General format");
                     if(form.Controls.OfType<ComboBox>().Any(c=>c.AccessibleName=="Date format"))
                         throw new Exception("The date picker should have been removed.");
                     if(!SystemInformation.HighContrast && Application.RenderWithVisualStyles) {
@@ -56,7 +61,7 @@ namespace WordCalc {
                     var buttons=form.Controls.OfType<Button>();
                     formula.SelectAll();
                     buttons.Single(c=>c.Text=="√").PerformClick();
-                    if(!formula.Text.StartsWith("SQRT(SIGMA(")) throw new Exception("Math template");
+                    if(!formula.Text.StartsWith("SQRT((SIGMA(")) throw new Exception("Math template");
                     mode.Checked=false;
                     formula.SelectAll();
                     buttons.Single(c=>c.Text=="TRUE").PerformClick();
@@ -121,7 +126,7 @@ namespace WordCalc {
                 if(image.GetPixel(x+i,y)!=edge) throw new Exception("Result frame is interrupted.");
         }
         static void CheckScaling(DocumentData data,int percent) {
-            var f=new Field{id="new",calc=true,expression="SIGMA(i,1,3,i^2) / SQRT(4) + CountA"};
+            var f=new Field{id="new",calc=true,expression="(SIGMA(i,1,3,i^2) / SQRT(4) + CountA) * EXP(0)"};
             using(var form=new Editor(f,data.Inspect().fields,preview=>data.Prepare(f,null,preview))) {
                 form.StartPosition=FormStartPosition.Manual;
                 form.Location=new Point(-15000,-15000);
@@ -147,7 +152,7 @@ namespace WordCalc {
         }
         static void DrawDialogs(Word.Document doc) {
             var data=new DocumentData(doc);
-            var f=new Field{id="new",calc=true,expression="SIGMA(i,1,3,i^2) / SQRT(4) + CountA"};
+            var f=new Field{id="new",calc=true,expression="(SIGMA(i,1,3,i^2) / SQRT(4) + CountA) * EXP(0)"};
             Render(new Editor(f,data.Inspect().fields,preview=>data.Prepare(f,null,preview)),"editor.png");
             foreach(int scale in new[]{100,125,150}) CheckScaling(data,scale);
             Render(new Manager(doc),"manager.png");
@@ -192,7 +197,7 @@ namespace WordCalc {
                 throw new Exception("Incorrect equation grouping.");
             var ribbon=new System.Xml.XmlDocument();
             ribbon.LoadXml(new Addin().GetCustomUI(""));
-            if(ribbon.GetElementsByTagName("button").Count!=7) throw new Exception("Ribbon button count");
+            if(ribbon.GetElementsByTagName("button").Count!=6 || ribbon.GetElementsByTagName("toggleButton").Count!=1) throw new Exception("Ribbon button count");
             foreach(System.Xml.XmlElement button in ribbon.GetElementsByTagName("button"))
                 if(!button.HasAttribute("imageMso")) throw new Exception("Missing ribbon icon");
             var group=ribbon.GetElementsByTagName("group")[0];
@@ -218,6 +223,7 @@ namespace WordCalc {
                 if(!addon.Connect) throw new Exception("Word did not connect the COM add-in.");
                 Console.WriteLine("Connected to Word "+app.Version);
                 doc=app.Documents.Add();
+                new DocumentData(doc).Highlight(true);
                 doc.Content.Text="Units:    Total:    ";
                 var v=new Field{id="new",name="Units",text="7"};
                 doc.Range(7,7).Select();
@@ -228,6 +234,10 @@ namespace WordCalc {
                 var c=new Field{id="new",calc=true,expression="=Units*6"};
                 new DocumentData(doc).Commit(Engine.Run(new List<Field>{v,c},c),c);
                 var total=doc.ContentControls[2];
+                if(price.Range.HighlightColorIndex!=Word.WdColorIndex.wdTurquoise ||
+                   total.Range.HighlightColorIndex!=Word.WdColorIndex.wdGray25)
+                    throw new Exception("New fields did not inherit highlighting.");
+                new DocumentData(doc).Highlight(false);
                 CheckFieldBoxes(doc);
                 if(total.Range.Text!="42" || !total.LockContents) throw new Exception("Expected locked 42, got "+total.Range.Text);
                 // Connect the build under test only while exercising automatic updates.

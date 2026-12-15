@@ -12,7 +12,7 @@ export const FUNCTION_GROUPS: FunctionGroup[] = [
   },
   {
     header: "Math",
-    names: ["LN", "LOG", "SIN", "COS", "TAN", "ASIN", "ACOS", "ATAN"],
+    names: ["EXP", "LN", "LOG", "SIN", "COS", "TAN", "ASIN", "ACOS", "ATAN"],
   },
   { header: "Calculus", names: ["SIGMA", "INTEGRAL", "DERIVATIVE"] },
   { header: "Rounding", names: ["ROUND", "ROUNDUP", "ROUNDDOWN", "INT"] },

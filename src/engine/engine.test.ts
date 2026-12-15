@@ -168,6 +168,10 @@ describe("math and calculus functions", () => {
     assert.equal(evaluate("SQRT(9)"), 3);
     assertClose(evaluate("ROOT(3, 27)"), 3, 10);
     assertClose(evaluate("ROOT(3, -8)"), -2, 10);
+    assert.equal(evaluate("exp(1)"), Math.E);
+    assert.equal(evaluate("EXP(0)"), 1);
+    assert.equal(evaluate("EXP(LN(2))"), 2);
+    assert.equal(errorOf("EXP(1000)"), "#NUM!");
     assert.equal(evaluate("LN(1)"), 0);
     assertClose(evaluate("LOG(100)"), 2, 10);
     assertClose(evaluate("LOG(8, 2)"), 3, 10);

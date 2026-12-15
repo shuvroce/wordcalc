@@ -72,6 +72,25 @@ namespace WordCalc {
                 foreach(var b in boxes) { b.paint(x,y+(h-b.height)/2); x+=b.width; }
             }};
         }
+        Box Enclose(Box body,int size,bool bars=false) {
+            if(body.height<=Math.Ceiling(size*1.2))
+                return Row(TextBoxFor(bars?"|":"(",size),body,TextBoxFor(bars?"|":")",size));
+            int h=body.height, w=bars?size/4:size/2+2;
+            return new Box {width=body.width+2*w,height=h,paint=(x,y)=>{
+                body.paint(x+w,y);
+                var previous=canvas.SmoothingMode;
+                canvas.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                using(var pen=new Pen(ForeColor,Math.Max(1f,size/14f))) {
+                    for(int side=0;side<2;side++) {
+                        int edge=side==0?x+2:x+body.width+2*w-2;
+                        int tip=edge+(side==0?1:-1)*(w-4);
+                        if(bars) canvas.DrawLine(pen,edge,y+1,edge,y+h-1);
+                        else canvas.DrawBezier(pen,tip,y+1,edge,y+h/5,edge,y+4*h/5,tip,y+h-1);
+                    }
+                }
+                canvas.SmoothingMode=previous;
+            }};
+        }
         Box Stack(Box top,Box bottom,bool bar) {
             int w=Math.Max(top.width,bottom.width)+8;
             return new Box {width=w,height=top.height+bottom.height+4,paint=(x,y)=>{
@@ -137,11 +156,11 @@ namespace WordCalc {
                 var name=n.name.ToUpperInvariant();
                 if(name=="SQRT" && a.Length==1) b=Root(Build(a[0],size),size);
                 else if(name=="ROOT" && a.Length==2) b=Root(Build(a[1],size),size,Build(a[0],small));
-                else if(name=="ABS" && a.Length==1) b=Row(text("|"),Build(a[0],size),text("|"));
+                else if(name=="ABS" && a.Length==1) b=Enclose(Build(a[0],size),size,true);
                 else if(name=="POWER" && a.Length==2) b=Power(Build(a[0],size,NeedsGroup(a[0],"^")),Build(a[1],small));
                 else if(name=="PI" && a.Length==0) b=text("π");
                 else if(name=="DERIVATIVE" && a.Length==2)
-                    b=Row(Stack(TextBoxFor("d",small),Row(TextBoxFor("d",small),Build(a[0],small)),true),text("("),Build(a[1],size),text(")"));
+                    b=Row(Stack(TextBoxFor("d",small),Row(TextBoxFor("d",small),Build(a[0],small)),true),Enclose(Build(a[1],size),size));
                 else if((name=="SIGMA" || name=="INTEGRAL") && a.Length==4) {
                     bool sum=name=="SIGMA";
                     Box lower=sum?Row(Build(a[0],small),TextBoxFor("=",small),Build(a[1],small)):Build(a[1],small);
@@ -149,15 +168,15 @@ namespace WordCalc {
                     b=Row(limits,Build(a[3],size,NeedsGroup(a[3],"*")));
                     if(!sum) b=Row(b,text(" d"),Build(a[0],size));
                 } else {
-                    var args=new List<Box>{text(name+"(")};
+                    var args=new List<Box>();
                     foreach(var arg in a) {
-                        if(args.Count>1) args.Add(text(", "));
+                        if(args.Count>0) args.Add(text(", "));
                         args.Add(Build(arg,size));
                     }
-                    args.Add(text(")")); b=Row(args.ToArray());
+                    b=args.Count==0?text(name+"()"):Row(text(name),Enclose(Row(args.ToArray()),size));
                 }
             } else b=text(source.Substring(offset+n.start,n.end-n.start));
-            if(group) b=Row(text("("),b,text(")"));
+            if(group) b=Enclose(b,size);
             var paint=b.paint;
             b.paint=(x,y)=>{
                 var area=new Rectangle(x,y,b.width,b.height);
@@ -172,8 +191,8 @@ namespace WordCalc {
             base.OnPaint(e);
             hits.Clear();
             canvas=e.Graphics;
-            // Scale with the native dialog font (about 21 pixels for 9 pt at 96 DPI).
-            int size=(int)Math.Round(Font.SizeInPoints*canvas.DpiY/72*1.75);
+            // Scale with the native dialog font (about 19 pixels for 9 pt at 96 DPI).
+            int size=(int)Math.Round(Font.SizeInPoints*canvas.DpiY/72*1.58);
             var box=tree==null?TextBoxFor(source==""?"Choose a template or type a formula":source,size):Build(tree,size);
             var extent=new Size(box.width+24,box.height+10);
             if(AutoScrollMinSize!=extent) AutoScrollMinSize=extent;

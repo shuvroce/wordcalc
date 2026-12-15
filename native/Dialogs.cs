@@ -160,7 +160,7 @@ namespace WordCalc {
                 debounce.Tick+=delegate {debounce.Stop(); Preview();};
                 foreach(Control c in Controls) {
                     var edit=c is InputFrame?c.Controls[0]:c;
-                    if(edit!=preview && (edit is TextBox || edit is ComboBox)) edit.TextChanged+=Queue;
+                    if(edit!=preview && edit is TextBox) edit.TextChanged+=Queue;
                     if(c is CheckBox) ((CheckBox)c).CheckedChanged+=Queue;
                 }
                 Shown+=delegate {input.Select(input.TextLength,0);Preview();};
@@ -288,6 +288,7 @@ namespace WordCalc {
             decimals.Items.Add("General");
             for(int i=0;i<=20;i++) decimals.Items.Add(i.ToString());
             decimals.SelectedIndex=Math.Min(21,Math.Max(0,(field.format.decimals??-1)+1));
+            decimals.SelectedIndexChanged+=delegate {debounce.Stop(); Preview();};
             Caption("Prefix",154,451,297);
             var prefix=Input(new TextBox{Text=field.format.prefix,AccessibleName="Prefix"},154,474,297,25);
             Caption("Suffix",471,451,297);

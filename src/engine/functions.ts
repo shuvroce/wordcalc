@@ -200,6 +200,18 @@ const DEFINITIONS: FunctionInfo[] = [
     },
   },
   {
+    name: "EXP",
+    minArgs: 1,
+    maxArgs: 1,
+    signature: "EXP(number)",
+    description: "Returns e raised to the given power.",
+    call: (args) => {
+      const result = Math.exp(toNumber(args[0]));
+      if (!Number.isFinite(result)) throw new CalcError("#NUM!");
+      return result;
+    },
+  },
+  {
     name: "LN",
     minArgs: 1,
     maxArgs: 1,

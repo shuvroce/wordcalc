@@ -11,6 +11,8 @@ namespace WordCalc {
     internal class DocumentData {
         const string Prefix="WordCalc variable: ";
         const string VariableTag="wc2:v:", FormulaTag="wc2:c:", ReferenceTag="wc2:ref:";
+        const string HighlightKey="WordCalc_Highlight";
+        Word.Variable highlightSetting;
         readonly Word.Document doc;
         readonly Dictionary<string,Word.ContentControl> controls=new Dictionary<string,Word.ContentControl>();
         readonly List<Field> fields=new List<Field>();
@@ -48,6 +50,7 @@ namespace WordCalc {
             doc=document;
             Dictionary<string,Field> legacy=null;
             foreach(Word.Variable v in doc.Variables) {
+                if(v.Name==HighlightKey) { highlightSetting=v; continue; }
                 long number;
                 if(v.Name.StartsWith("WordCalc_") && long.TryParse(v.Name.Substring(9),out number)) meta[v.Name]=v;
             }
@@ -134,6 +137,7 @@ namespace WordCalc {
             return result;
         }
         void Apply(Result result,Field edit,bool manual) {
+            bool highlight=Highlighted;
             int updated=0,adopted=0;
             var before=fields.ToDictionary(f=>f.id);
             foreach(var f in result.fields) {
@@ -146,9 +150,8 @@ namespace WordCalc {
                 Save(f,cc);
                 if(!f.calc) {
                     if(editing && (old==null || old.text!=f.text)) Write(cc,f.text);
-                    continue;
-                }
-                if(f.display!=f.text || old==null) { Write(cc,f.display); updated++; }
+                } else if(f.display!=f.text || old==null) { Write(cc,f.display); updated++; }
+                if(highlight || old==null) SetHighlight(f,cc,highlight);
             }
             result.updated=updated;
             result.adopted=adopted;
@@ -198,18 +201,23 @@ namespace WordCalc {
             return color==HighlightColor(field) || (field.calc && color==Word.WdColorIndex.wdBrightGreen);
         }
         internal bool Highlighted {
-            get {return fields.Any(f=>IsHighlighted(f,controls[f.id].Range.HighlightColorIndex));}
+            get {return highlightSetting!=null ? highlightSetting.Value=="1" : fields.Any(f=>IsHighlighted(f,controls[f.id].Range.HighlightColorIndex));}
+        }
+        static void SetHighlight(Field item,Word.ContentControl cc,bool enabled) {
+            var current=cc.Range.HighlightColorIndex;
+            var color=enabled?HighlightColor(item):Word.WdColorIndex.wdNoHighlight;
+            if(current==color || (!enabled && !IsHighlighted(item,current))) return;
+            Unlocked(cc,delegate { cc.Range.HighlightColorIndex=color; });
         }
         internal void Highlight(bool enabled) {
             foreach(var item in fields) {
                 var cc=controls[item.id];
                 if(!item.calc || !String.IsNullOrEmpty(item.expression)) Save(item,cc);
-                Unlocked(cc,delegate {
-                    var color=HighlightColor(item);
-                    if(enabled || IsHighlighted(item,cc.Range.HighlightColorIndex))
-                        cc.Range.HighlightColorIndex=enabled?color:Word.WdColorIndex.wdNoHighlight;
-                });
+                SetHighlight(item,cc,enabled);
             }
+            string value=enabled?"1":"0";
+            if(highlightSetting==null) highlightSetting=doc.Variables.Add(HighlightKey,value);
+            else highlightSetting.Value=value;
         }
         internal Result Prepare(Field f,Field original,bool preview=false) {
             var list=fields.ToList();
