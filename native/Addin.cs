@@ -7,7 +7,7 @@ using Office = Microsoft.Office.Core;
 [assembly: ComVisible(false)]
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("WordTest")]
 [assembly: System.Reflection.AssemblyCompany("Md. Akram Hossain")]
-[assembly: System.Reflection.AssemblyVersion("1.9.4.0")]
+[assembly: System.Reflection.AssemblyVersion("1.9.6.0")]
 namespace WordCalc {
     [ComVisible(true), Guid("704BE5A9-E298-4270-8101-30DAC6BBF379"), InterfaceType(ComInterfaceType.InterfaceIsIDispatch)]
     public interface IButtons {
@@ -23,7 +23,7 @@ namespace WordCalc {
         Office.IRibbonUI ribbon;
         public void RibbonLoaded(Office.IRibbonUI ui) { ribbon=ui; }
         public bool HighlightPressed(Office.IRibbonControl button) {
-            try { return active!=null && new DocumentData(active).Highlighted; }
+            try { return active!=null && DocumentData.ReadHighlight(active); }
             catch(COMException) { return false; }
         }
         void RefreshHighlight() {
@@ -31,17 +31,19 @@ namespace WordCalc {
             catch(COMException) {}
         }
         public void ToggleHighlight(Office.IRibbonControl button,bool pressed) {
-            try { Execute(button,pressed); }
+            try { Execute(button.Id,pressed); }
             finally { RefreshHighlight(); }
         }
         Word.Application app;
         Word.Document active;
         bool busy;
         Manager manager;
+        DocumentShortcuts shortcut;
         public void OnConnection(object application,Extensibility.ext_ConnectMode mode,object instance,ref Array custom) {
             Application.EnableVisualStyles();
             app=(Word.Application)application;
             app.DocumentChange += Watch;
+            shortcut=new DocumentShortcuts(id=>Execute(id,false));
             Watch();
         }
         void Watch() {
@@ -68,6 +70,7 @@ namespace WordCalc {
             finally { busy=false; }
         }
         public void OnDisconnection(Extensibility.ext_DisconnectMode mode,ref Array custom) {
+            if(shortcut!=null) { shortcut.Dispose(); shortcut=null; }
             try { app.DocumentChange -= Watch; } catch(COMException) {}
             try { if(active!=null) active.ContentControlOnExit -= OnExit; } catch(COMException) {}
 
@@ -80,19 +83,19 @@ namespace WordCalc {
         public string GetCustomUI(string ribbonID) {
             return @"<customUI onLoad='RibbonLoaded' xmlns='http://schemas.microsoft.com/office/2009/07/customui'>
               <ribbon><tabs><tab idMso='TabHome'><group id='WordCalcNative' label='WordCalc'>
-                <button id='wcVariable' label='Variable' imageMso='FieldInsert' onAction='Click'/>
-                <button id='wcFormula' label='Calculation' imageMso='TableFormulaDialog' onAction='Click'/>
-                <button id='wcManage' label='Manage Fields' imageMso='NameManager' onAction='Click'/>
+                <button id='wcVariable' label='Variable' imageMso='FieldInsert' keytip='WV' screentip='Insert Variable (Ctrl+/)' supertip='Insert a named value that you can use in calculations. Edit its value in the document to update dependent results.' onAction='Click'/>
+                <button id='wcFormula' label='Calculation' imageMso='TableFormulaDialog' keytip='WC' screentip='Insert Calculation (Alt+/)' supertip='Build a formula using variables and functions, preview its result, and insert it into the document.' onAction='Click'/>
+                <button id='wcManage' label='Manage Fields' imageMso='NameManager' keytip='WM' screentip='Manage Fields' supertip='Review variables, calculations, and problems. Edit, locate, or delete a field.' onAction='Click'/>
                 <separator id='wcBeforeUpdate'/>
-                <button id='wcUpdate' label='Recalculate' size='large' imageMso='Calculator' onAction='Click'/>
+                <button id='wcUpdate' label='Recalculate' size='large' imageMso='Calculator' keytip='WU' screentip='Recalculate' supertip='Update all calculation results and report any formula problems.' onAction='Click'/>
                 <separator id='wcAfterUpdate'/>
-                <toggleButton id='wcHighlight' getPressed='HighlightPressed' label='Highlight' imageMso='TextHighlightColorPicker' screentip='Highlight or clear WordCalc fields' onAction='ToggleHighlight'/>
-                <button id='wcFlatten' label='Flatten' imageMso='PasteTextOnly' screentip='Convert fields to plain text' onAction='Click'/>
-                <button id='wcRepair' label='Repair' imageMso='FileDocumentInspect' screentip='Repair WordCalc fields and metadata' onAction='Click'/>
+                <toggleButton id='wcHighlight' getPressed='HighlightPressed' label='Highlight' imageMso='TextHighlightColorPicker' keytip='WH' screentip='Highlight Fields' supertip='Turn highlighting on or off for this document. New variables appear in turquoise and calculations in gray when enabled.' onAction='ToggleHighlight'/>
+                <button id='wcFlatten' label='Flatten' imageMso='PasteTextOnly' keytip='WF' screentip='Flatten Fields' supertip='Convert calculations and optionally variables to ordinary text. Converted values no longer update.' onAction='Click'/>
+                <button id='wcRepair' label='Repair' imageMso='FileDocumentInspect' keytip='WR' screentip='Repair Fields' supertip='Restore missing field tags, recover available formulas, and remove unused WordCalc data.' onAction='Click'/>
               </group></tab></tabs></ribbon></customUI>";
         }
-        public void Click(Office.IRibbonControl button) { Execute(button,false); }
-        void Execute(Office.IRibbonControl button,bool pressed) {
+        public void Click(Office.IRibbonControl button) { Execute(button.Id,false); }
+        void Execute(string id,bool pressed) {
             if(busy) return;
             busy=true;
             try {
@@ -100,9 +103,9 @@ namespace WordCalc {
                 var doc=app.ActiveDocument;
                 if(doc.ReadOnly || doc.ProtectionType!=Word.WdProtectionType.wdNoProtection)
                     throw new Exception("WordCalc needs an editable document.");
-                var data=new DocumentData(doc);
-                switch(button.Id) {
-                    case "wcVariable": data.Edit(null,false); break;
+                if(id=="wcVariable") { DocumentData.InsertVariable(doc); return; }
+                var data=id=="wcManage"?null:new DocumentData(doc);
+                switch(id) {
                     case "wcFormula": data.Edit(null,true); break;
                     case "wcManage":
                         if(manager!=null && !manager.IsDisposed && !manager.Owns(doc)) manager.Close();

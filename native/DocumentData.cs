@@ -57,8 +57,10 @@ namespace WordCalc {
             foreach(Word.ContentControl cc in doc.Content.ContentControls) {
                 string id=cc.ID, title=cc.Title??"", tag=cc.Tag??"";
                 Field f=new Field();
-                string backup=meta.ContainsKey(Key(id))?meta[Key(id)].Value:"";
-                if(IsVariable(tag,title)) {
+                bool variable=IsVariable(tag,title);
+                Word.Variable savedValue;
+                string backup=!variable && meta.TryGetValue(Key(id),out savedValue)?savedValue.Value:"";
+                if(variable) {
                     f.name=tag.StartsWith(VariableTag)?tag.Substring(VariableTag.Length):
                         tag.StartsWith("wc1:v:")?tag.Substring(6):title.Substring(Prefix.Length).Trim();
                 } else if(tag=="" && title=="" && backup.StartsWith(VariableTag)) {
@@ -146,12 +148,14 @@ namespace WordCalc {
                 before.TryGetValue(f.id,out old);
                 bool editing=edit!=null && edit.id==f.id;
                 if(f.calc && String.IsNullOrEmpty(f.expression)) continue;
-                if(f.calc && (!meta.ContainsKey(Key(f.id)) || !f.hasMeta)) adopted++;
+                bool missing=!meta.ContainsKey(Key(f.id)) || (f.calc && !f.hasMeta);
+                if(f.calc && missing) adopted++;
                 Save(f,cc);
+                bool changed=f.calc ? f.display!=f.text : editing && (old==null || old.text!=f.text);
                 if(!f.calc) {
-                    if(editing && (old==null || old.text!=f.text)) Write(cc,f.text);
+                    if(changed) Write(cc,f.text);
                 } else if(f.display!=f.text || old==null) { Write(cc,f.display); updated++; }
-                if(highlight || old==null) SetHighlight(f,cc,highlight);
+                if(old==null || (highlight && (changed || manual || missing))) SetHighlight(f,cc,highlight);
             }
             result.updated=updated;
             result.adopted=adopted;
@@ -200,6 +204,13 @@ namespace WordCalc {
         static bool IsHighlighted(Field field,Word.WdColorIndex color) {
             return color==HighlightColor(field) || (field.calc && color==Word.WdColorIndex.wdBrightGreen);
         }
+        internal static bool ReadHighlight(Word.Document document) {
+            try { return document.Variables[HighlightKey].Value=="1"; }
+            catch(System.Runtime.InteropServices.COMException) {
+                // Older documents store highlighting only on the fields themselves.
+                return new DocumentData(document).Highlighted;
+            }
+        }
         internal bool Highlighted {
             get {return highlightSetting!=null ? highlightSetting.Value=="1" : fields.Any(f=>IsHighlighted(f,controls[f.id].Range.HighlightColorIndex));}
         }
@@ -228,6 +239,18 @@ namespace WordCalc {
             var f=Find(id);
             if(f.calc) throw new Exception("Edit the formula to change its result.");
             if(text!=f.text) Write(controls[id],text);
+        }
+        internal static void InsertVariable(Word.Document doc) {
+            // Variable entry needs the document only when validating and saving.
+            var f=new Field{id="new"};
+            DocumentData data=null;
+            using(var dialog=new Editor(f,null,preview=>{
+                data=new DocumentData(doc);
+                return data.Prepare(f,null);
+            })) {
+                if(dialog.ShowDialog(new WindowOwner(doc.Application.ActiveWindow.Hwnd))==DialogResult.OK)
+                    data.Commit(dialog.Output,f);
+            }
         }
         internal void Edit(Field original,bool calc,IWin32Window owner=null) {
             var f=original==null?new Field{id="new",calc=calc}:original.Copy();

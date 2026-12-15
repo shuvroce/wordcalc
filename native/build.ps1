@@ -12,7 +12,7 @@ if ($LASTEXITCODE) {throw "Engine test failed"}
 
 $word=(Get-ChildItem "$env:WINDIR\assembly\GAC_MSIL\Microsoft.Office.Interop.Word" -Recurse -Filter Microsoft.Office.Interop.Word.dll | Select-Object -First 1).FullName
 $office=(Get-ChildItem "$env:WINDIR\assembly\GAC_MSIL\office" -Recurse -Filter Office.dll | Select-Object -First 1).FullName
-& $csc /target:library /out:release\native-build\WordCalc.dll "/link:$env:WINDIR\assembly\GAC\Extensibility\7.0.3300.0__b03f5f7f11d50a3a\extensibility.dll" "/link:$word" "/link:$office" @options native\Addin.cs native\DocumentData.cs native\Dialogs.cs native\Manager.cs native\Equation.cs
+& $csc /target:library /out:release\native-build\WordCalc.dll "/link:$env:WINDIR\assembly\GAC\Extensibility\7.0.3300.0__b03f5f7f11d50a3a\extensibility.dll" "/link:$word" "/link:$office" @options native\Addin.cs native\DocumentShortcuts.cs native\DocumentData.cs native\Dialogs.cs native\Manager.cs native\Equation.cs
 if ($LASTEXITCODE) {throw "Add-in compile failed"}
 
 & $csc /nologo /codepage:65001 /target:exe /main:WordCalc.WordTest /out:release\native-build\WordTest.exe "/link:$env:WINDIR\assembly\GAC\Extensibility\7.0.3300.0__b03f5f7f11d50a3a\extensibility.dll" "/link:$word" "/link:$office" /r:release\native-build\WordCalc.dll native\Setup.cs native\WordTest.cs

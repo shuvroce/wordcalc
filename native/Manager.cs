@@ -74,14 +74,14 @@ namespace WordCalc {
             delete=ActionButton("Delete",614,350,88,Remove);
             tabs.SelectedIndexChanged+=delegate {EnableActions();};
             foreach(var grid in tables) grid.CurrentCellChanged+=delegate {EnableActions();};
-            Shown+=delegate { RefreshFields();watch.Start(); };
+            Shown+=delegate { RefreshFields(null,false);watch.Start(); };
             watch.Tick+=delegate {
                 if(working || !Enabled || Current.IsCurrentCellInEditMode || !Visible || WindowState==FormWindowState.Minimized) return;
                 try {
                     if(doc.Application.ActiveDocument!=doc) {Close();return;}
                     if(doc.ReadOnly || doc.ProtectionType!=Word.WdProtectionType.wdNoProtection) { Close();return; }
                     var data=new DocumentData(doc);
-                    if(data.Snapshot()!=snapshot) RefreshFields();
+                    if(data.Snapshot()!=snapshot) RefreshFields(data,true);
                 } catch(Exception ex) {notice.Text=ex.Message;}
             };
         }
@@ -105,16 +105,16 @@ namespace WordCalc {
             } catch(Exception ex) {notice.Text=ex.Message;}
             finally {working=false; EnableActions();}
         }
-        void RefreshFields() {
+        void RefreshFields(DocumentData source=null,bool update=true) {
             if(working) return;
             working=true;
-            try { Populate(); }
+            try { Populate(source,update); }
             catch(Exception ex) {notice.Text=ex.Message;}
             finally {working=false; EnableActions();}
         }
-        void Populate() {
-            var data=new DocumentData(doc);
-            var result=data.Calculate(false);
+        void Populate(DocumentData source=null,bool update=true) {
+            var data=source??new DocumentData(doc);
+            var result=update?data.Calculate(false):data.Inspect();
             var selected=Selected;
             foreach(var table in tables) table.Rows.Clear();
             foreach(var f in result.fields) {
@@ -129,7 +129,7 @@ namespace WordCalc {
             for(int i=0;i<3;i++) tabs.TabPages[i].Text=names[i]+" ("+tables[i].Rows.Count+")";
             foreach(DataGridViewRow row in Current.Rows)
                 if(selected!=null && (string)row.Tag==selected) {Current.CurrentCell=row.Cells[0];break;}
-            snapshot=new DocumentData(doc).Snapshot();
+            snapshot=update?new DocumentData(doc).Snapshot():data.Snapshot();
             notice.Text="";
         }
         void Add(int index,string id,params object[] values) {

@@ -24,7 +24,7 @@ npm run build
 
 The build embeds the formula engine in WordCalc.dll, runs native engine tests,
 and generates the multi-size icon, wizard artwork and offline installer
-`release/WordCalc-Setup-1.9.4.exe`. A copy with the guide is packaged in
+`release/WordCalc-Setup-1.9.6.exe`. A copy with the guide is packaged in
 `release/WordCalc-Native-Windows.zip`. The commands `npm run package` and
 `npm run package:native` run the same build. Node.js is only needed for development.
 

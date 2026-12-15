@@ -198,8 +198,20 @@ namespace WordCalc {
             var ribbon=new System.Xml.XmlDocument();
             ribbon.LoadXml(new Addin().GetCustomUI(""));
             if(ribbon.GetElementsByTagName("button").Count!=6 || ribbon.GetElementsByTagName("toggleButton").Count!=1) throw new Exception("Ribbon button count");
-            foreach(System.Xml.XmlElement button in ribbon.GetElementsByTagName("button"))
-                if(!button.HasAttribute("imageMso")) throw new Exception("Missing ribbon icon");
+            var keys=new HashSet<string>();
+            foreach(System.Xml.XmlElement button in ribbon.SelectNodes("//*[local-name()='button' or local-name()='toggleButton']")) {
+                if(!button.HasAttribute("imageMso") || button.GetAttribute("screentip")=="" ||
+                   button.GetAttribute("supertip")=="" || !keys.Add(button.GetAttribute("keytip")))
+                    throw new Exception("Ribbon icon, ScreenTip or KeyTip missing or duplicated.");
+            }
+            foreach(var key in new[]{Keys.OemQuestion,Keys.Divide}) {
+                if(DocumentShortcuts.Command(key,Keys.Control)!="wcVariable" ||
+                   DocumentShortcuts.Command(key,Keys.Alt)!="wcFormula" ||
+                   DocumentShortcuts.Command(key,Keys.Alt|Keys.Control)!=null ||
+                   DocumentShortcuts.Command(key,Keys.Control|Keys.Shift)!=null ||
+                   DocumentShortcuts.Command(key,Keys.None)!=null)
+                    throw new Exception("Document shortcut modifiers");
+            }
             var group=ribbon.GetElementsByTagName("group")[0];
             var ids=String.Join(",",group.ChildNodes.Cast<System.Xml.XmlElement>().Select(el=>el.GetAttribute("id")));
             if(ids!="wcVariable,wcFormula,wcManage,wcBeforeUpdate,wcUpdate,wcAfterUpdate,wcHighlight,wcFlatten,wcRepair"
@@ -223,7 +235,9 @@ namespace WordCalc {
                 if(!addon.Connect) throw new Exception("Word did not connect the COM add-in.");
                 Console.WriteLine("Connected to Word "+app.Version);
                 doc=app.Documents.Add();
+                if(DocumentData.ReadHighlight(doc)) throw new Exception("Default highlight");
                 new DocumentData(doc).Highlight(true);
+                if(!DocumentData.ReadHighlight(doc)) throw new Exception("Saved highlight");
                 doc.Content.Text="Units:    Total:    ";
                 var v=new Field{id="new",name="Units",text="7"};
                 doc.Range(7,7).Select();

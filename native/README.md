@@ -1,11 +1,17 @@
 # WordCalc 1.9 for Windows
 
-Save your work, close Word and run **WordCalc-Setup-1.9.4.exe**. If you
+Save your work, close Word and run **WordCalc-Setup-1.9.6.exe**. If you
 downloaded the ZIP, extract it first. Setup installs for your Windows account
 and updates earlier native versions in place.
 
 Open Microsoft Word and look for **WordCalc** on the **Home** tab.
 WordCalc loads inside Word and has no Start menu shortcut.
+
+In the document, press **Ctrl+/** for Variable or **Alt+/** for Calculation. For ribbon shortcuts,
+press **Alt**, then **H** on English Word, then follow the letters shown.
+WordCalc requests **WV** for Variable, **WC** for Calculation, **WM** for
+Manage Fields, **WU** for Recalculate, **WH** for Highlight, **WF** for
+Flatten and **WR** for Repair. Word may adjust these for conflicts.
 
 Run setup again to repair the installation. To remove it, close Word and
 go to **Settings → Apps → Installed apps → WordCalc → Uninstall**. You can
