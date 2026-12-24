@@ -6,7 +6,7 @@ using System.Collections.Generic;
 
 namespace WordCalc {
     internal class Format {
-        public int? decimals;
+        public int? decimals=2;
         public bool thousands, percent;
         public string prefix = "", suffix = "", date;
     }

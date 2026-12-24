@@ -135,7 +135,7 @@ describe("document state", () => {
       ],
     );
 
-    assert.equal(computeState(scan).calculations[0]?.display, "$1,234.50");
+    assert.equal(computeState(scan).calculations[0]?.display, "$1,234.5");
   });
 });
 
@@ -193,7 +193,7 @@ describe("pasted copies", () => {
     assert.equal(scan.calculations[0]?.name, "2__price");
   });
 
-  it("names unnamed copies of the same result", () => {
+  it("keeps repeated unnamed calculations anonymous", () => {
     const scan = scanOf(
       [],
       [
@@ -207,12 +207,12 @@ describe("pasted copies", () => {
 
     assert.deepEqual(scan.calculations.map((item) => item.name), [
       undefined,
-      "2__result",
-      "3__result",
+      undefined,
+      undefined,
     ]);
   });
 
-  it("uses the original result name for copied results", () => {
+  it("leaves a matching calculation unnamed beside a named one", () => {
     const scan = scanOf(
       [],
       [
@@ -223,10 +223,10 @@ describe("pasted copies", () => {
 
     planDuplicateNames(scan);
 
-    assert.equal(scan.calculations[1]?.name, "2__total");
+    assert.equal(scan.calculations[1]?.name, undefined);
   });
 
-  it("keeps the original result format on copied results", () => {
+  it("keeps formatting independent for repeated calculations", () => {
     const format = { ...DEFAULT_FORMAT, decimals: 2, prefix: "$" };
     const scan = scanOf(
       [],
@@ -238,7 +238,7 @@ describe("pasted copies", () => {
 
     planDuplicateNames(scan);
 
-    assert.equal(scan.calculations[1]?.format.prefix, "$");
+    assert.equal(scan.calculations[1]?.format.prefix, "");
     assert.equal(scan.calculations[1]?.format.decimals, 2);
   });
 

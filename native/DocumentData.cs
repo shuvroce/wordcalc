@@ -265,30 +265,68 @@ namespace WordCalc {
             if(text!=f.text) Write(controls[id],text);
         }
         internal static void Insert(Word.Document doc,bool calc) {
+            // Hold the original range across the modal dialog. Word can include
+            // a trailing space, paragraph mark or cell marker in a word selection.
+            var target=doc.Application.Selection.Range.Duplicate;
+            string selected="";
+            if(target.Start!=target.End) {
+                if(target.ContentControls.Count!=0 || target.Fields.Count!=0 || target.InlineShapes.Count!=0)
+                    throw new Exception("Select plain text outside existing fields and objects.");
+                string text=target.Text??"";
+                if(text.EndsWith("\r\a")) {
+                    target.MoveEnd(Word.WdUnits.wdCharacter,-1);
+                    text=target.Text??"";
+                }
+                selected=text.Trim();
+                if(selected.Length==0 || selected.IndexOfAny(new[]{'\r','\n','\a','\v'})>=0 || selected.Length>4096)
+                    throw new Exception("Select up to 4096 characters in one paragraph or table cell.");
+                int start=target.Start+text.Length-text.TrimStart().Length;
+                int end=target.End-(text.Length-text.TrimEnd().Length);
+                target.SetRange(start,end);
+                if(target.Text!=selected)
+                    throw new Exception("Select only the text to replace.");
+            }
+            var field=new Field{id="new",calc=calc};
+            if(calc) field.expression=selected;
+            else field.text=selected;
             // Only the formula editor needs field references before the user saves.
             var data=calc?new DocumentData(doc):null;
-            Edit(doc,data,new Field{id="new",calc=calc},null,null);
+            bool foreground;
+            Edit(doc,data,field,null,null,out foreground,target);
         }
-        internal void Edit(Field original,IWin32Window owner) {
+        internal bool Edit(Field original,IWin32Window owner,out bool foreground) {
             if(original.pendingCopy) original=EditorFields.First(f=>f.id==original.id);
-            Edit(doc,this,original.Copy(),original,owner);
+            return Edit(doc,this,original.Copy(),original,owner,out foreground);
         }
-        static void Edit(Word.Document doc,DocumentData data,Field f,Field original,IWin32Window owner) {
+        static bool Edit(Word.Document doc,DocumentData data,Field f,Field original,IWin32Window owner,out bool foreground,Word.Range target=null) {
+            var window=doc.Application.ActiveWindow;
+            bool editorActive=false;
             using(var dialog=new Editor(f,data==null?null:data.EditorFields,preview=>{
                 if(data==null) data=new DocumentData(doc);
                 return data.Prepare(f,original,preview);
             })) {
-                if(dialog.ShowDialog(owner??new WindowOwner(doc.Application.ActiveWindow.Hwnd))==DialogResult.OK)
-                    data.Commit(dialog.Output,f,owner==null);
+                dialog.FormClosing+=delegate { editorActive=WindowOwner.GetForegroundWindow()==dialog.Handle; };
+                var result=dialog.ShowDialog(owner??new WindowOwner(window.Hwnd));
+                foreground=editorActive;
+                // The modal owner is enabled again. Reclaim it before COM work pumps messages.
+                if(owner!=null && foreground) WindowOwner.SetForegroundWindow(owner.Handle);
+                if(result==DialogResult.OK) {
+                    data.Commit(dialog.Output,f,owner==null,target);
+                    return true;
+                }
             }
+            // Restore the editing pane after WinForms has released its modal owner.
+            // A manager-owned editor returns to Manage Fields instead.
+            if(owner==null) WindowOwner.RestoreFocus(window,foreground);
+            return false;
         }
-        internal void Commit(Result result,Field f,bool manual=true) {
+        internal void Commit(Result result,Field f,bool manual=true,Word.Range target=null) {
             bool inserted=f.id=="new";
             if(inserted) {
-                var range=doc.Application.Selection.Range;
+                var range=target??doc.Application.Selection.Range;
                 if(range.StoryType!=Word.WdStoryType.wdMainTextStory || range.ParentContentControl!=null)
                     throw new Exception("Place the cursor in the document body outside an existing control.");
-                range.Collapse(Word.WdCollapseDirection.wdCollapseEnd);
+                if(target==null) range.Collapse(Word.WdCollapseDirection.wdCollapseEnd);
                 var cc=doc.ContentControls.Add(Word.WdContentControlType.wdContentControlText,range);
                 result.fields.First(x=>x.id=="new").id=f.id=cc.ID;
                 controls[f.id]=cc;

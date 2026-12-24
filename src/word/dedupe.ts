@@ -1,4 +1,4 @@
-import type { CalcField, ScanResult } from "./fields";
+import type { ScanResult } from "./fields";
 import { MAX_NAME_LENGTH } from "./names";
 
 // A copy of a copy stays in the same sequence. Keep older suffix names intact
@@ -25,44 +25,16 @@ export function planDuplicateNames(scan: ScanResult): void {
     if (calc.name) taken.add(calc.name.toLowerCase());
   }
 
+  // Equal expressions are independent. Only an existing name can collide.
   const seen = new Set<string>();
-  for (const variable of scan.variables) {
-    const key = variable.name.toLowerCase();
-    if (!seen.has(key)) {
+  for (const field of [...scan.variables, ...scan.calculations]) {
+    if (!field.name) continue;
+    const key = field.name.toLowerCase();
+    if (seen.has(key)) {
+      field.name = nextCopyName(field.name, taken);
+      taken.add(field.name.toLowerCase());
+    } else {
       seen.add(key);
-      continue;
-    }
-
-    variable.name = nextCopyName(variable.name, taken);
-    taken.add(variable.name.toLowerCase());
-  }
-
-  const seenExpressions = new Map<string, CalcField>();
-
-  for (const calc of scan.calculations) {
-    const expressionKey = calc.expression?.trim() ?? "";
-    const source = expressionKey === "" ? undefined : seenExpressions.get(expressionKey);
-    let newName: string | undefined;
-
-    if (calc.name) {
-      const key = calc.name.toLowerCase();
-      if (seen.has(key)) {
-        newName = nextCopyName(calc.name, taken);
-      } else {
-        seen.add(key);
-      }
-    } else if (source) {
-      newName = nextCopyName(source.name ?? "result", taken);
-      if (!calc.hasMeta) calc.format = { ...source.format };
-    }
-
-    if (newName) {
-      calc.name = newName;
-      taken.add(newName.toLowerCase());
-    }
-
-    if (expressionKey !== "" && !source) {
-      seenExpressions.set(expressionKey, calc);
     }
   }
 }

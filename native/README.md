@@ -1,6 +1,6 @@
 # WordCalc 1.9 for Windows
 
-Save your work, close Word and run **WordCalc-Setup-1.9.8.exe**. If you
+Save your work, close Word and run **WordCalc-Setup-1.9.13.exe**. If you
 downloaded the ZIP, extract it first. Setup installs for your Windows account
 and updates earlier native versions in place.
 
@@ -25,6 +25,10 @@ connection. Binaries are unsigned and Word and Windows policies still apply.
 Tested on 64-bit Windows with desktop Word 16. Installation is per user under
 `%LOCALAPPDATA%\WordCalcNative`.
 
+Select a number or text before opening **Variable** or **Calculation** to
+fill in Value or Formula. Edit it if needed. **Insert** replaces the selected
+text with the field. **Cancel** leaves the selection unchanged.
+
 ## Try it
 
 1. Place the cursor in a paragraph. Click **Variable**, name it Units and enter 7.
@@ -32,10 +36,13 @@ Tested on 64-bit Windows with desktop Word 16. Installation is per user under
    `Units*6`, name it Subtotal and choose two decimal places. Check the live
    result and insert it.
 3. Insert a second calculation with `Subtotal*1.2`. It uses the underlying value.
-4. Change 7 to 9 and leave the variable. The first result becomes 54.00.
+4. Change 7 to 9 and leave the variable. The first result becomes 54.
    **Recalculate** works even with the manager closed.
 
 ## Formula editor
+
+New results show up to two decimal places by default. Trailing fractional zeros
+are hidden. Choose General for more precision. Formatting leaves the underlying value unchanged.
 
 Use `EXP(x)` to calculate e raised to the power x.
 
@@ -78,7 +85,7 @@ removing the field and its text.
 - **Repair** restores tags, recovers formulas and removes stale metadata.
 - **Recalculate** updates the document. Pasted copies of `Units` are named
   `2__Units`, `3__Units` and so on. Use those names directly in formulas,
-  for example `2__Units * 6`. Unnamed results get names such as `2__result`.
+  for example `2__Units * 6`. Unnamed calculations stay unnamed, even when repeated or copied.
   Existing names such as `Units__2` remain valid.
 
 The dialogs use the light Windows appearance and open centered on the current screen.

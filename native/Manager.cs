@@ -8,6 +8,21 @@ using Word=Microsoft.Office.Interop.Word;
 namespace WordCalc {
     internal class WindowOwner : IWin32Window {
         public IntPtr Handle { get; private set; }
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        internal static extern bool SetForegroundWindow(IntPtr hwnd);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        internal static extern IntPtr GetForegroundWindow();
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern IntPtr SetActiveWindow(IntPtr hwnd);
+        internal static void RestoreFocus(Word.Window window,bool foreground) {
+            try {
+                var hwnd=new IntPtr(window.Hwnd);
+                if(foreground) SetForegroundWindow(hwnd);
+                SetActiveWindow(hwnd);
+                window.Activate();
+                window.SetFocus();
+            } catch(System.Runtime.InteropServices.COMException) { /* Word window closed. */ }
+        }
         public WindowOwner(int hwnd) {Handle=new IntPtr(hwnd);}
     }
 
@@ -85,6 +100,17 @@ namespace WordCalc {
                 } catch(Exception ex) {notice.Text=ex.Message;}
             };
         }
+        protected override void OnFormClosing(FormClosingEventArgs e) {
+            base.OnFormClosing(e);
+            if(e.Cancel || e.CloseReason!=CloseReason.UserClosing || !Visible) return;
+            watch.Stop();
+            // Transfer activation while the dialog still owns its window handle.
+            // Destroying the active modeless form first can leave Word without a caret.
+            try {
+                if(doc.Application.ActiveDocument==doc)
+                    WindowOwner.RestoreFocus(doc.Application.ActiveWindow,WindowOwner.GetForegroundWindow()==Handle);
+            } catch(System.Runtime.InteropServices.COMException) { /* Document has closed. */ }
+        }
         protected override bool ProcessCmdKey(ref Message msg,Keys keys) {
             if(keys==Keys.Escape && !Current.IsCurrentCellInEditMode) {Close();return true;}
             return base.ProcessCmdKey(ref msg,keys);
@@ -141,7 +167,18 @@ namespace WordCalc {
             return Selected;
         }
         void EditSelected() {
-            Run(data=>{data.Edit(data.Find(RequireId()),this);return "";});
+            Word.Window window=null;
+            bool saved=false,foreground=false;
+            Run(data=>{
+                window=doc.Application.ActiveWindow;
+                saved=data.Edit(data.Find(RequireId()),this,out foreground);
+                return "";
+            });
+            // Let the grid finish processing the click and refreshing its rows first.
+            if(saved && !IsDisposed) BeginInvoke(new Action(()=>{
+                if(!Visible || IsDisposed) return;
+                WindowOwner.RestoreFocus(window,foreground || WindowOwner.GetForegroundWindow()==Handle);
+            }));
         }
         void Remove() {
             string id=Selected;

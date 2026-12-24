@@ -26,7 +26,7 @@ namespace WordCalc {
             Console.WriteLine("Function catalog: "+catalog.Length);
             var copy=v.Copy();copy.id="4";
             fields.Add(copy);
-            var copyCalc=c.Copy();copyCalc.id="5"; copyCalc.name="";
+            var copyCalc=c.Copy();copyCalc.id="5";
             fields.Add(copyCalc);
             r=Engine.Run(fields);
             if(r.fields[3].name!="2__price" || r.fields[4].name!="2__amount") throw new Exception("copy");
@@ -39,17 +39,17 @@ namespace WordCalc {
             var formula=c.Copy();
             formula.expression=" = SIGMA(i,1,3,i^2) / SQRT(4)";
             r=Engine.Run(fields,formula,"amount",true);
-            if(r.offset!=3 || r.tree.@operator!="/" || r.fields[1].display!="7.00") throw new Exception("preview");
+            if(r.offset!=3 || r.tree.@operator!="/" || r.fields[1].display!="7") throw new Exception("preview");
             formula.expression="INTEGRAL(x,0,1,x)";
-            if(Engine.Run(fields,formula,"amount",true).fields[1].display!="0.50") throw new Exception("integral");
+            if(Engine.Run(fields,formula,"amount",true).fields[1].display!="0.5") throw new Exception("integral");
             formula.expression="missing/2";
             if(Engine.Run(fields,formula,"amount",true).problems[0].controlId!="2") throw new Exception("issue");
             formula.visual=true;
             formula.expression="2price + |(-5)|";
             r=Engine.Run(fields,formula,"amount",true);
-            if(r.fields[1].display!="30.00" || r.normalized==null) throw new Exception("Natural math");
+            if(r.fields[1].display!="30" || r.normalized==null) throw new Exception("Natural math");
             formula.expression="price(3+1)";
-            if(Engine.Run(fields,formula,"amount",true).fields[1].display!="50.00") throw new Exception("Implied multiplication");
+            if(Engine.Run(fields,formula,"amount",true).fields[1].display!="50") throw new Exception("Implied multiplication");
             Console.WriteLine("Native formula bridge tests passed.");
         }
     }

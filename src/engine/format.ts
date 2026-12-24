@@ -14,7 +14,7 @@ export interface CalcFormat {
 }
 
 export const DEFAULT_FORMAT: CalcFormat = {
-  decimals: null,
+  decimals: 2,
   thousands: false,
   prefix: "",
   suffix: "",
@@ -107,6 +107,10 @@ export function formatValue(value: Scalar, format: CalcFormat): string {
       : Math.max(0, Math.min(20, Math.trunc(format.decimals)));
 
   let body = decimals === null ? generalNumber(number) : number.toFixed(decimals);
+  if (decimals !== null && body.includes(".") && !body.includes("e")) {
+    body = body.replace(/0+$/, "").replace(/\.$/, "");
+  }
+  if (body === "-0") body = "0";
   if (format.thousands) body = groupThousands(body);
   if (format.percent) body += "%";
 
@@ -117,7 +121,7 @@ export function formatValue(value: Scalar, format: CalcFormat): string {
 export function parseFormat(raw: unknown): CalcFormat {
   if (!raw || typeof raw !== "object") return { ...DEFAULT_FORMAT };
   const record = raw as Record<string, unknown>;
-  const decimals = record.decimals;
+  const decimals = record.decimals === undefined ? DEFAULT_FORMAT.decimals : record.decimals;
   return {
     decimals:
       typeof decimals === "number" && Number.isFinite(decimals)

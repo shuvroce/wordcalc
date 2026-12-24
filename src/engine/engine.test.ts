@@ -249,12 +249,20 @@ describe("formatting", () => {
   it("formats general numbers without noise", () => {
     assert.equal(formatValue(0.1 + 0.2, DEFAULT_FORMAT), "0.3");
     assert.equal(formatValue(3, DEFAULT_FORMAT), "3");
-    assert.equal(formatValue(1 / 3, DEFAULT_FORMAT), "0.333333333333333");
+    assert.equal(formatValue(1 / 3, parseFormat({ decimals: null })), "0.333333333333333");
+  });
+
+  it("defaults to two places and trims fractional zeros only", () => {
+    assert.equal(formatValue(1 / 3, DEFAULT_FORMAT), "0.33");
+    assert.equal(formatValue(100.1, parseFormat({ decimals: 4 })), "100.1");
+    assert.equal(formatValue(100.001, DEFAULT_FORMAT), "100");
+    assert.equal(formatValue(-0.001, DEFAULT_FORMAT), "0");
+    assert.equal(formatValue(120, parseFormat({ decimals: 0 })), "120");
   });
 
   it("formats percent, prefix and suffix", () => {
-    assert.equal(formatValue(0.125, { ...DEFAULT_FORMAT, percent: true }), "12.50%");
-    assert.equal(formatValue(12, { ...DEFAULT_FORMAT, prefix: "$", decimals: 2 }), "$12.00");
+    assert.equal(formatValue(0.125, { ...DEFAULT_FORMAT, percent: true }), "12.5%");
+    assert.equal(formatValue(12, { ...DEFAULT_FORMAT, prefix: "$", decimals: 2 }), "$12");
     assert.equal(formatValue(3, { ...DEFAULT_FORMAT, suffix: " kg" }), "3 kg");
   });
 
