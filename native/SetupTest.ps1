@@ -8,7 +8,7 @@ function Run-TestInstaller([string]$file) {
     $proc=Start-Process -FilePath $file -ArgumentList '/S' -WindowStyle Hidden -PassThru -Wait
     if ($proc.ExitCode) {throw "$file exited with $($proc.ExitCode)"}
 }
-$version=(Get-Content "$PSScriptRoot\..\package.json" -Raw | ConvertFrom-Json).version
+$version=[Reflection.AssemblyName]::GetAssemblyName("$build\WordCalc.dll").Version.ToString(3)
 $uninstaller=Join-Path $folder Uninstall.exe
 $doc=Join-Path $folder untouched.txt
 try {

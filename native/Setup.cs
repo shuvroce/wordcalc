@@ -9,7 +9,7 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("WordCalc")]
 [assembly: AssemblyDescription("Offline calculations for Microsoft Word")]
 [assembly: AssemblyCompany("Md. Akram Hossain")]
-[assembly: AssemblyVersion("1.9.13.0")]
+[assembly: AssemblyVersion("1.10.0.0")]
 
 namespace WordCalc {
     internal static class Setup {
@@ -60,7 +60,6 @@ namespace WordCalc {
                 switch(args[0]) {
                     case "/register":
                         string path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"WordCalc.dll");
-                        if(!File.Exists(Path.Combine(Environment.SystemDirectory,"Chakra.dll"))) return 3;
                         Register(path);
                         return 0;
                     case "/unregister":

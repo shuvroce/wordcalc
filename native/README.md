@@ -1,6 +1,6 @@
-# WordCalc 1.9 for Windows
+# WordCalc 1.10 for Windows
 
-Save your work, close Word and run **WordCalc-Setup-1.9.13.exe**. If you
+Save your work, close Word and run **WordCalc-Setup-1.10.0.exe**. If you
 downloaded the ZIP, extract it first. Setup installs for your Windows account
 and updates earlier native versions in place.
 
@@ -19,9 +19,8 @@ also run **Uninstall.exe** in the installation folder. Your documents and
 displayed results remain intact. Calculations stop updating after removal.
 
 The COM add-in runs inside Word with native Windows dialogs. It uses the .NET
-Framework 4.8 and the Windows Chakra scripting runtime for the shared formula
-engine. It requires no WebView, server, certificate, Office.js, macros or network
-connection. Binaries are unsigned and Word and Windows policies still apply.
+Framework 4.8 and evaluates formulas directly in C#. It requires no WebView, server,
+certificate, Office.js, macros or network connection. Binaries are unsigned and Word and Windows policies still apply.
 Tested on 64-bit Windows with desktop Word 16. Installation is per user under
 `%LOCALAPPDATA%\WordCalcNative`.
 
@@ -49,14 +48,13 @@ Use `EXP(x)` to calculate e raised to the power x.
 Use `IFS(Units >= 10, 20, Units >= 5, 10, TRUE, 0)` to return the first matching
 value. A final `TRUE` pair supplies a default. Without a match, IFS returns `#N/A`.
 
-Select **Visual math** to see typeset math. Click a term to select it in the
+Type in **Formula** to update the visual preview. Click a term to select it in the
 formula, then type a replacement or choose a variable or named result.
 Select text before clicking a template to wrap the selection. Tab advances
 to the next empty box. The templates include fractions, powers, roots,
 absolute values, parentheses, sums, integrals and derivatives.
 
-Clear **Visual math** for multiline text editing and the comparison, text
-join and Boolean buttons. Both modes include all 48 functions grouped by
+Type comparisons, `&`, `TRUE` and `FALSE` directly. The editor includes all 48 functions grouped by
 category with signatures and descriptions. Change decimals, grouping,
 percentage, prefix or suffix to preview the displayed result in **Result** above
 the formula. Existing date formats are preserved when editing old calculations.
@@ -88,7 +86,9 @@ removing the field and its text.
   for example `2__Units * 6`. Unnamed calculations stay unnamed, even when repeated or copied.
   Existing names such as `Units__2` remain valid.
 
-The dialogs use the light Windows appearance and open centered on the current screen.
+Dialogs open centered the first time and remember their positions for your Windows account. Insert and Edit share a position for each field type.
+
+Variable and calculation names ignore case. For example, `Units` and `units` refer to the same value.
 
 ## Existing documents
 

@@ -6,7 +6,7 @@ using System.Windows.Forms;
 
 namespace WordCalc {
     // Every visual box keeps the source span from the shared formula parser.
-    // Selecting a term edits the same string used by the plain text editor.
+    // Selecting a term edits the same string shown in the formula box.
     internal sealed class Equation : Panel {
         class Box {
             public int width, height;

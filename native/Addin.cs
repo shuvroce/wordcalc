@@ -7,7 +7,7 @@ using Office = Microsoft.Office.Core;
 [assembly: ComVisible(false)]
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("WordTest")]
 [assembly: System.Reflection.AssemblyCompany("Md. Akram Hossain")]
-[assembly: System.Reflection.AssemblyVersion("1.9.13.0")]
+[assembly: System.Reflection.AssemblyVersion("1.10.0.0")]
 namespace WordCalc {
     [ComVisible(true), Guid("704BE5A9-E298-4270-8101-30DAC6BBF379"), InterfaceType(ComInterfaceType.InterfaceIsIDispatch)]
     public interface IButtons {
@@ -115,7 +115,7 @@ namespace WordCalc {
                         break;
                     case "wcUpdate": new DocumentData(doc).Calculate(true); break;
                     case "wcHighlight":
-                        new DocumentData(doc).Highlight(pressed);
+                        DocumentData.Highlight(doc,pressed);
                         break;
                     case "wcFlatten":
                         using(var confirm=new FlattenDialog()) {

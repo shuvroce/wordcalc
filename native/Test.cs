@@ -21,8 +21,8 @@ namespace WordCalc {
             if(Engine.Run(fields).fields[1].display!="2026-01-09") throw new Exception("date");
             edit.name="amount";
             try {Engine.Run(fields,edit,"price");throw new Exception("duplicate");} catch(ArgumentException) {}
-            var catalog=Engine.Run(fields,null,null,false,true).functions;
-            if(catalog.Length<40) throw new Exception("Missing functions");
+            var catalog=Engine.Catalog;
+            if(catalog.Length!=48) throw new Exception("Missing functions");
             Console.WriteLine("Function catalog: "+catalog.Length);
             var copy=v.Copy();copy.id="4";
             fields.Add(copy);
@@ -31,7 +31,6 @@ namespace WordCalc {
             r=Engine.Run(fields);
             if(r.fields[3].name!="2__price" || r.fields[4].name!="2__amount") throw new Exception("copy");
             var prefixed=d.Copy();
-            prefixed.visual=true;
             prefixed.expression="2__price(3+1)";
             if(Engine.Run(r.fields,prefixed,"",true).fields[2].display!="50") throw new Exception("Prefixed preview");
             fields.RemoveRange(3,2);
@@ -44,13 +43,14 @@ namespace WordCalc {
             if(Engine.Run(fields,formula,"amount",true).fields[1].display!="0.5") throw new Exception("integral");
             formula.expression="missing/2";
             if(Engine.Run(fields,formula,"amount",true).problems[0].controlId!="2") throw new Exception("issue");
-            formula.visual=true;
             formula.expression="2price + |(-5)|";
             r=Engine.Run(fields,formula,"amount",true);
             if(r.fields[1].display!="30" || r.normalized==null) throw new Exception("Natural math");
             formula.expression="price(3+1)";
             if(Engine.Run(fields,formula,"amount",true).fields[1].display!="50") throw new Exception("Implied multiplication");
-            Console.WriteLine("Native formula bridge tests passed.");
+            FormulaTests.Run();
+            DocumentTests.Run();
+            Console.WriteLine("C# formula tests passed.");
         }
     }
 }

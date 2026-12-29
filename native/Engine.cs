@@ -1,23 +1,36 @@
 using System;
-using System.IO;
-using System.Runtime.InteropServices;
-using System.Web.Script.Serialization;
+using System.Linq;
+using System.Runtime.Serialization;
+using System.Text.RegularExpressions;
 using System.Collections.Generic;
 
 namespace WordCalc {
+    [DataContract]
     internal class Format {
-        public int? decimals=2;
-        public bool thousands, percent;
-        public string prefix = "", suffix = "", date;
+        public Format Copy() { return (Format)MemberwiseClone(); }
+        [DataMember(Order=0)] public int? decimals=2;
+        [DataMember(Order=1)] public bool thousands;
+        [DataMember(Order=2)] public bool percent;
+        [DataMember(Order=3)] public string prefix="";
+        [DataMember(Order=4)] public string suffix="";
+        [DataMember(Order=5)] public string date;
+        [OnDeserializing] void Defaults(StreamingContext context) {
+            decimals=2; prefix=suffix="";
+        }
     }
+    // Only the three persisted properties belong in the portable Word tag.
+    [DataContract]
     internal class Field {
-        public string id, name = "", text = "", expression = "", display;
-        public bool calc, hasMeta, visual, pendingCopy;
+        [DataMember(Order=0)] public string name="";
+        [DataMember(Order=1)] public string expression="";
+        [DataMember(Order=2)] public Format format=new Format();
+        public string id, text="", display;
+        public bool calc, hasMeta, pendingCopy;
         public object value;
-        public Format format = new Format();
+
         public Field Copy() {
             var copy = (Field)MemberwiseClone();
-            copy.format = Engine.Json.Deserialize<Format>(Engine.Json.Serialize(format));
+            copy.format = (format??new Format()).Copy();
             return copy;
         }
     }
@@ -26,74 +39,152 @@ namespace WordCalc {
     }
     internal class FunctionInfo {
         public string group, name, signature, description;
-        public int minArgs;
+        public int minArgs,maxArgs;
+        public FunctionInfo(string group,string name,int min,int max,string signature,string description) {
+            this.group=group; this.name=name; minArgs=min; maxArgs=max;
+            this.signature=signature; this.description=description;
+        }
     }
     internal class Expression {
         public string kind, name, @operator;
+        public object value;
         public int start, end;
         public Expression left, right, operand;
         public Expression[] args;
     }
     internal class Result {
-        public string error;
         public List<Field> fields;
         public Problem[] problems;
         public Expression tree;
         public string normalized;
-        public FunctionInfo[] functions;
         public int offset,adopted;
         public string Summary { get { return String.Join(Environment.NewLine,Array.ConvertAll(problems,p=>p.message)); } }
     }
 
-    // JsRT has no browser, file or network host objects. Only the embedded
-    // engine is compiled. Document text is passed as a string argument.
-    internal static class Engine {
-        internal static readonly JavaScriptSerializer Json = new JavaScriptSerializer();
-        const string Dll = "Chakra.dll";
-        [DllImport(Dll)] static extern int JsCreateRuntime(int flags, IntPtr callback, out IntPtr runtime);
-        [DllImport(Dll)] static extern int JsCreateContext(IntPtr runtime, out IntPtr context);
-        [DllImport(Dll)] static extern int JsGetCurrentContext(out IntPtr context);
-        [DllImport(Dll)] static extern int JsSetCurrentContext(IntPtr context);
-        [DllImport(Dll,CharSet=CharSet.Unicode,ExactSpelling=true)]
-        static extern int JsRunScript(string source, UIntPtr cookie, string url, out IntPtr result);
-        [DllImport(Dll,CharSet=CharSet.Unicode,ExactSpelling=true)]
-        static extern int JsPointerToString(string text, UIntPtr length, out IntPtr result);
-        [DllImport(Dll)] static extern int JsStringToPointer(IntPtr value, out IntPtr data, out UIntPtr length);
-        [DllImport(Dll)] static extern int JsCallFunction(IntPtr func, IntPtr[] args, ushort count, out IntPtr result);
-        [DllImport(Dll)] static extern int JsDisposeRuntime(IntPtr runtime);
-        [DllImport(Dll)] static extern int JsGetAndClearException(out IntPtr error);
-        [DllImport(Dll)] static extern int JsConvertValueToString(IntPtr value, out IntPtr result);
+    internal static partial class Engine {
+        static readonly StringComparer Names=StringComparer.OrdinalIgnoreCase;
+        static readonly Dictionary<string,FunctionInfo> Functions;
+        static Engine() {
+            Functions=Catalog.ToDictionary(f=>f.name,Names);
+        }
+        static bool ValidIdentifier(string name) {
+            return !String.IsNullOrEmpty(name) && name.Length<=40 && Regex.IsMatch(name,@"\A"+Parser.Identifier+@"\z");
+        }
+        internal static string Validate(string name) {
+            if(!ValidIdentifier(name)) return "Use up to 40 letters, digits or underscores. Start with a letter, underscore or copy prefix such as 2__.";
+            if(Names.Equals(name,"TRUE") || Names.Equals(name,"FALSE") || Functions.ContainsKey(name))
+                return name+" is reserved.";
+            return null;
+        }
+        static void AssignCopyNames(IEnumerable<Field> fields) {
+            var taken=new HashSet<string>(fields.Select(f=>f.name),Names);
+            var seen=new HashSet<string>(Names);
+            // A paste can be above the source. Preserve document order in the result.
+            foreach(var f in fields.OrderBy(f=>f.calc).ThenBy(f=>f.pendingCopy)) {
+                if(String.IsNullOrEmpty(f.name) || seen.Add(f.name)) continue;
+                string stem=Regex.Replace(f.name.Trim(),@"^[1-9]\d*__","");
+                string plain=Regex.Replace(stem,@"__\d+$","");
+                if(plain!="") stem=plain;
+                for(int i=2;;i++) {
+                    string prefix=i.ToString(Invariant)+"__";
+                    string candidate=prefix+stem.Substring(0,Math.Min(40-prefix.Length,stem.Length));
+                    if(taken.Add(candidate)) { f.name=candidate; break; }
+                }
+            }
+        }
+        internal static Result Run(List<Field> fields,Field edit=null,string previous=null,bool preview=false) {
+            // Keep dialog previews and canceled edits isolated from the document snapshot.
+            var items=fields.Select(f=>f.Copy()).ToList();
+            var result=new Result{fields=items};
+            if(edit!=null) {
+                var candidate=edit.Copy();
+                candidate.name=(candidate.name??"").Trim();
+                if(!candidate.calc || candidate.name!="") {
+                    string error=Validate(candidate.name);
+                    if(error!=null) throw new ArgumentException(error);
+                    if(items.Any(f=>f.id!=edit.id && Names.Equals(f.name,candidate.name)))
+                        throw new ArgumentException("The name "+candidate.name+" is already in use.");
+                }
+                if(candidate.calc) PrepareFormula(candidate,items,result,preview);
+                int index=result.fields.FindIndex(f=>f.id==candidate.id);
+                result.fields[index]=candidate;
+                if(!String.IsNullOrEmpty(previous) && previous!=candidate.name && candidate.name!="")
+                    foreach(var f in result.fields.Where(f=>f.calc && !String.IsNullOrEmpty(f.expression)))
+                        f.expression=Parser.Rename(f.expression,previous,candidate.name);
+            }
+            AssignCopyNames(result.fields);
+            result.problems=new Calculation(result.fields).Problems();
+            return result;
+        }
 
-        static string Read(IntPtr value) {
-            IntPtr data; UIntPtr length;
-            if (JsStringToPointer(value,out data,out length)!=0) throw new Exception("Invalid engine result.");
-            return Marshal.PtrToStringUni(data,(int)length);
-        }
-        static void Check(int code) {
-            if (code==0) return;
-            IntPtr error, message;
-            if (JsGetAndClearException(out error)==0 && JsConvertValueToString(error,out message)==0)
-                throw new Exception(Read(message));
-            throw new Exception("WordCalc runtime error " + code);
-        }
-        internal static Result Run(List<Field> fields, Field edit=null, string previous=null,bool preview=false,bool catalog=false) {
-            var input=Json.Serialize(new {fields,edit,previous,preview,catalog});
-            IntPtr runtime, context, old, fn, arg, value;
-            Check(JsGetCurrentContext(out old));
-            Check(JsCreateRuntime(0,IntPtr.Zero,out runtime));
-            try {
-                Check(JsCreateContext(runtime,out context));
-                Check(JsSetCurrentContext(context));
-                using(var reader=new StreamReader(typeof(Engine).Assembly.GetManifestResourceStream("engine.js")))
-                    Check(JsRunScript(reader.ReadToEnd()+"\nWordCalc.run;",UIntPtr.Zero,"engine.js",out fn));
-                Check(JsPointerToString(input,(UIntPtr)input.Length,out arg));
-                Check(JsCallFunction(fn,new[]{fn,arg},2,out value));
-                var result=Json.Deserialize<Result>(Read(value));
-                if(result.error!=null) throw new ArgumentException(result.error);
-                return result;
-            } finally {
-                JsSetCurrentContext(old);
-                JsDisposeRuntime(runtime);
+        // Each recalculation has its own dependency cache and active path.
+        sealed class Calculation {
+            readonly List<Field> fields;
+            readonly Dictionary<string,Field> lookup=new Dictionary<string,Field>(Names);
+            readonly Dictionary<Field,FormulaError> errors=new Dictionary<Field,FormulaError>();
+            readonly List<Field> path=new List<Field>();
+            internal Calculation(List<Field> fields) {
+                this.fields=fields;
+                foreach(var f in fields) {
+                    f.value=f.calc?null:Variable(f.text);
+                    if(!String.IsNullOrEmpty(f.name) && (!f.calc || !String.IsNullOrEmpty(f.expression)))
+                        lookup[f.name]=f;
+                }
+            }
+            object Resolve(string name) {
+                Field field;
+                if(!lookup.TryGetValue(name,out field)) throw new FormulaError("#NAME?",name);
+                return Value(field);
+            }
+            object Value(Field f) {
+                if(f.value!=null) return f.value;
+                FormulaError error;
+                if(errors.TryGetValue(f,out error)) throw error;
+                int cycle=path.IndexOf(f);
+                if(cycle>=0) {
+                    error=new FormulaError("#CYCLE!");
+                    for(int i=cycle;i<path.Count;i++) errors[path[i]]=error;
+                    throw error;
+                }
+                path.Add(f);
+                try {
+                    var value=Evaluate(Parser.Parse(f.expression.Trim()),Resolve);
+                    // Even an IFERROR inside the cycle cannot resolve its own reference.
+                    if(errors.TryGetValue(f,out error)) throw error;
+                    return f.value=value;
+                } catch(FormulaError ex) { errors[f]=ex; throw; }
+                catch(InsufficientExecutionStackException) { throw new FormulaError("#NUM!","Formula nesting is too deep."); }
+                catch(OverflowException) { throw new FormulaError("#NUM!"); }
+                finally { path.RemoveAt(path.Count-1); }
+            }
+            internal Problem[] Problems() {
+                var problems=new List<Problem>();
+                foreach(var f in fields) {
+                    if(!f.calc) {
+                        string issue=Validate(f.name);
+                        if(issue!=null) problems.Add(new Problem{controlId=f.id,label=f.name,message=issue});
+                    } else if(String.IsNullOrEmpty(f.expression)) {
+                        f.display=f.text;
+                        problems.Add(new Problem{controlId=f.id,label="Control "+f.id,message="This calculation has no stored formula. Run Repair to recover it."});
+                    } else {
+                        try { f.display=Display(Value(f),f.format); }
+                        catch(FormulaError error) {
+                            f.display=error.Code;
+                            problems.Add(new Problem{controlId=f.id,label="="+f.expression,message=Describe(error)});
+                        }
+                    }
+                }
+                return problems.ToArray();
+            }
+            static string Describe(FormulaError error) {
+                switch(error.Code) {
+                    case "#NAME?": return "\""+error.Message+"\" is not a known variable or calculation name.";
+                    case "#CYCLE!": return "This calculation depends on itself, directly or through other calculations.";
+                    case "#DIV/0!": return "A division by zero was attempted.";
+                    case "#NUM!": return "The result is not a valid number.";
+                    case "#VALUE!": return error.Message==error.Code?"A value has the wrong type.":error.Message;
+                    default: return error.Message;
+                }
             }
         }
     }

@@ -97,9 +97,6 @@ Section "WordCalc"
     ClearErrors
     frameworkReady:
     SetOutPath "$INSTDIR"
-    IfFileExists "$SYSDIR\Chakra.dll" +3
-    MessageBox MB_ICONSTOP "The Windows Chakra runtime is missing." /SD IDOK
-    Abort
     DetailPrint "Installing WordCalc for the current user..."
     File "${BUILD}\WordCalc.dll"
     File /oname=WordCalc.exe "${BUILD}\${APP}"
@@ -150,6 +147,8 @@ Section "Uninstall"
     Delete "$INSTDIR\WordCalc.exe"
     Delete "$INSTDIR\README.md"
     IfErrors failed
+    DeleteRegKey HKCU "Software\${ID}\DialogPositions"
+    DeleteRegKey /ifempty HKCU "Software\${ID}"
     DeleteRegKey HKCU "${ARP}"
     Delete "$INSTDIR\Uninstall.exe"
     RMDir "$INSTDIR"

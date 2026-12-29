@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.Serialization;
+using System.Runtime.Serialization.Json;
+using System.Text;
 using System.Linq;
 
 using System.Windows.Forms;
@@ -9,6 +12,23 @@ using Word = Microsoft.Office.Interop.Word;
 
 namespace WordCalc {
     internal class DocumentData {
+        // Match the dictionary and member layout used by existing documents.
+        internal static class Json {
+            static class Codec<T> {
+                internal static readonly DataContractJsonSerializer Serializer=new DataContractJsonSerializer(
+                    typeof(T),new DataContractJsonSerializerSettings {UseSimpleDictionaryFormat=true});
+            }
+            internal static string Serialize<T>(T data) {
+                using(var stream=new MemoryStream()) {
+                    Codec<T>.Serializer.WriteObject(stream,data);
+                    return Encoding.UTF8.GetString(stream.ToArray());
+                }
+            }
+            internal static T Deserialize<T>(string json) {
+                using(var stream=new MemoryStream(Encoding.UTF8.GetBytes(json)))
+                    return (T)Codec<T>.Serializer.ReadObject(stream);
+            }
+        }
         const string Prefix="WordCalc variable: ";
         const string VariableTag="wc2:v:", FormulaTag="wc2:c:", ReferenceTag="wc2:ref:";
         const string PortableTag="wc3:c:";
@@ -38,14 +58,14 @@ namespace WordCalc {
                        reader.NamespaceURI!="http://schemas.microsoft.com/office/webextensions/webextension/2010/11") continue;
                     var data=reader.GetAttribute("value");
                     if(String.IsNullOrEmpty(data)) continue;
-                    if(data.StartsWith("\"")) data=Engine.Json.Deserialize<string>(data);
-                    var store=Engine.Json.Deserialize<Store>(data);
+                    if(data.StartsWith("\"")) data=Json.Deserialize<string>(data);
+                    var store=Json.Deserialize<Store>(data);
                     if(store!=null && store.calcs!=null) return store.calcs;
                 }
             }
             return empty;
         }
-        class Store { public Dictionary<string,Field> calcs; }
+        [DataContract] class Store { [DataMember] public Dictionary<string,Field> calcs; }
 
         internal DocumentData(Word.Document document) {
             doc=document;
@@ -76,8 +96,8 @@ namespace WordCalc {
                         if(meta.TryGetValue(Key(tag.Substring(ReferenceTag.Length)),out source)) backup=source.Value;
                     }
                     if(backup!="") {
-                        try { f=Engine.Json.Deserialize<Field>(backup) ?? new Field(); }
-                        catch(ArgumentException) {} catch(InvalidOperationException) {}
+                        try { f=Json.Deserialize<Field>(backup) ?? new Field(); }
+                        catch(SerializationException) {} catch(XmlException) {} catch(ArgumentException) {}
                         f.hasMeta=!String.IsNullOrWhiteSpace(f.expression);
                     }
                     if(!f.hasMeta && tag.StartsWith(FormulaTag)) {
@@ -117,7 +137,20 @@ namespace WordCalc {
                 }
             }
         }
-        internal string Snapshot() { return Engine.Json.Serialize(fields); }
+        internal Field[] Snapshot() { return fields.ToArray(); }
+        internal bool Matches(Field[] previous) {
+            if(previous==null || previous.Length!=fields.Count) return false;
+            for(int i=0;i<previous.Length;i++) {
+                var a=previous[i];
+                var b=fields[i];
+                if(a.id!=b.id || a.name!=b.name || a.text!=b.text || a.expression!=b.expression ||
+                   a.calc!=b.calc || a.hasMeta!=b.hasMeta || a.pendingCopy!=b.pendingCopy ||
+                   a.format.decimals!=b.format.decimals || a.format.thousands!=b.format.thousands ||
+                   a.format.percent!=b.format.percent || a.format.date!=b.format.date ||
+                   a.format.prefix!=b.format.prefix || a.format.suffix!=b.format.suffix) return false;
+            }
+            return true;
+        }
         static void Unlocked(Word.ContentControl cc,Action action) {
             bool locked=cc.LockContents;
             try {
@@ -129,7 +162,7 @@ namespace WordCalc {
             Unlocked(cc,delegate { cc.Range.Text=value; });
         }
         static string Backup(Field f) {
-            return f.calc?Engine.Json.Serialize(new {f.name,f.expression,f.format}):VariableTag+f.name;
+            return f.calc?Json.Serialize(f):VariableTag+f.name;
         }
         static string Tag(Field f,string backup) {
             return f.calc?PortableTag+backup:backup;
@@ -171,7 +204,7 @@ namespace WordCalc {
                     Write(cc,f.calc?f.display:f.text);
                     if(f.calc) updated++;
                 }
-                if(old==null || (highlight && (changed || manual || missing))) SetHighlight(f,cc,highlight);
+                if(old==null || (highlight && (changed || manual || missing))) SetHighlight(f.calc,cc,highlight);
             }
             result.adopted=adopted;
             if(manual) {
@@ -212,11 +245,11 @@ namespace WordCalc {
             }
             return count;
         }
-        static Word.WdColorIndex HighlightColor(Field field) {
-            return field.calc?Word.WdColorIndex.wdGray25:Word.WdColorIndex.wdTurquoise;
+        static Word.WdColorIndex HighlightColor(bool calc) {
+            return calc?Word.WdColorIndex.wdGray25:Word.WdColorIndex.wdTurquoise;
         }
-        static bool IsHighlighted(Field field,Word.WdColorIndex color) {
-            return color==HighlightColor(field) || (field.calc && color==Word.WdColorIndex.wdBrightGreen);
+        static bool IsHighlighted(bool calc,Word.WdColorIndex color) {
+            return color==HighlightColor(calc) || (calc && color==Word.WdColorIndex.wdBrightGreen);
         }
         internal static bool ReadHighlight(Word.Document document) {
             try { return document.Variables[HighlightKey].Value=="1"; }
@@ -226,24 +259,51 @@ namespace WordCalc {
             }
         }
         internal bool Highlighted {
-            get {return highlightSetting!=null ? highlightSetting.Value=="1" : fields.Any(f=>IsHighlighted(f,controls[f.id].Range.HighlightColorIndex));}
+            get {return highlightSetting!=null ? highlightSetting.Value=="1" : fields.Any(f=>IsHighlighted(f.calc,controls[f.id].Range.HighlightColorIndex));}
         }
-        static void SetHighlight(Field item,Word.ContentControl cc,bool enabled) {
-            var current=cc.Range.HighlightColorIndex;
-            var color=enabled?HighlightColor(item):Word.WdColorIndex.wdNoHighlight;
-            if(current==color || (!enabled && !IsHighlighted(item,current))) return;
-            Unlocked(cc,delegate { cc.Range.HighlightColorIndex=color; });
+        static void SetHighlight(bool calc,Word.ContentControl cc,bool enabled) {
+            var range=cc.Range;
+            var current=range.HighlightColorIndex;
+            var color=enabled?HighlightColor(calc):Word.WdColorIndex.wdNoHighlight;
+            if(current==color || (!enabled && !IsHighlighted(calc,current))) return;
+            Unlocked(cc,delegate { range.HighlightColorIndex=color; });
         }
-        internal void Highlight(bool enabled) {
-            var items=fields.Any(f=>f.pendingCopy)?Inspect().fields:fields;
-            foreach(var item in items) {
-                var cc=controls[item.id];
-                if(!item.calc || !String.IsNullOrEmpty(item.expression)) Save(item,cc);
-                SetHighlight(item,cc,enabled);
+        // Only older or stripped tags need a lookup in the document variables.
+        static bool? CalculationKind(Word.ContentControl cc,Word.Variables variables) {
+            string tag=cc.Tag??"";
+            if(tag.StartsWith(VariableTag) || tag.StartsWith("wc1:v:")) return false;
+            if(tag.StartsWith(PortableTag) || tag.StartsWith(FormulaTag) ||
+               tag.StartsWith(ReferenceTag) || tag=="wc1:c") return true;
+            if(tag!="" && tag!="v" && tag!="c") return null;
+            string title=cc.Title??"";
+            if(IsVariable(tag,title)) return false;
+            if(tag=="v") return null;
+            if(title.StartsWith("=") || (tag=="c" && title=="")) return true;
+            string backup;
+            try { backup=variables[Key(cc.ID)].Value; }
+            catch(System.Runtime.InteropServices.COMException) { return null; }
+            if(String.IsNullOrEmpty(backup)) return null;
+            return tag!="" || !backup.StartsWith(VariableTag);
+        }
+        internal static void Highlight(Word.Document document,bool enabled) {
+            var app=document.Application;
+            bool redraw=app.ScreenUpdating;
+            try {
+                if(redraw) app.ScreenUpdating=false;
+                var variables=document.Variables;
+                foreach(Word.ContentControl cc in document.Content.ContentControls) {
+                    var calc=CalculationKind(cc,variables);
+                    if(calc.HasValue) SetHighlight(calc.Value,cc,enabled);
+                }
+                Word.Variable setting;
+                try { setting=variables[HighlightKey]; }
+                catch(System.Runtime.InteropServices.COMException) { setting=null; }
+                string value=enabled?"1":"0";
+                if(setting==null) variables.Add(HighlightKey,value);
+                else setting.Value=value;
+            } finally {
+                if(redraw) app.ScreenUpdating=true;
             }
-            string value=enabled?"1":"0";
-            if(highlightSetting==null) highlightSetting=doc.Variables.Add(HighlightKey,value);
-            else highlightSetting.Value=value;
         }
         // Use the same resolved names in the editor as in Manage Fields, even
         // when the user edits an original before recalculating pasted copies.

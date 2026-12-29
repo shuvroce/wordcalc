@@ -34,15 +34,15 @@ namespace WordCalc {
         readonly Button edit,goTo,delete;
         readonly Timer watch=new Timer {Interval=800};
         readonly Label notice;
-        string snapshot;
+        Field[] snapshot;
         bool working;
         static readonly string[] names={"Variables","Calculations","Problems"};
         DataGridView Current {get{return tables[tabs.SelectedIndex];}}
         string Selected {get{return Current.CurrentRow==null?null:Current.CurrentRow.Tag as string;}}
-        internal Manager(Word.Document document) : base("Manage Fields",714,393) {
+        internal Manager(Word.Document document) : base("Manage Fields",620,393) {
             doc=document;
             Text="Manage Fields - "+doc.Name;
-            tabs=Place(new TabControl{AccessibleName="Fields"},12,12,690,327);
+            tabs=Place(new TabControl{AccessibleName="Fields"},12,12,596,327);
             for(int i=0;i<3;i++) {
                 int index=i;
                 var page=new TabPage(names[i]){Padding=new Padding(6),UseVisualStyleBackColor=true};
@@ -80,13 +80,13 @@ namespace WordCalc {
                 Run(data=>{data.SetValue(id,value);return "Value updated.";},false);
                 BeginInvoke(new Action(()=>RefreshFields()));
             };
-            notice=Caption("",12,350,393);
+            notice=Caption("",12,350,299);
             notice.Height=36;
-            edit=ActionButton("Edit",420,350,88,EditSelected);
-            goTo=ActionButton("Go to",517,350,88,()=>Run(data=>{
+            edit=ActionButton("Edit",326,350,88,EditSelected);
+            goTo=ActionButton("Go to",423,350,88,()=>Run(data=>{
                 data.Reveal(RequireId()); doc.Activate(); return "";
             },false));
-            delete=ActionButton("Delete",614,350,88,Remove);
+            delete=ActionButton("Delete",520,350,88,Remove);
             tabs.SelectedIndexChanged+=delegate {EnableActions();};
             foreach(var grid in tables) grid.CurrentCellChanged+=delegate {EnableActions();};
             Shown+=delegate { RefreshFields(null,false);watch.Start(); };
@@ -96,7 +96,7 @@ namespace WordCalc {
                     if(doc.Application.ActiveDocument!=doc) {Close();return;}
                     if(doc.ReadOnly || doc.ProtectionType!=Word.WdProtectionType.wdNoProtection) { Close();return; }
                     var data=new DocumentData(doc);
-                    if(data.Snapshot()!=snapshot) RefreshFields(data,true);
+                    if(!data.Matches(snapshot)) RefreshFields(data,true);
                 } catch(Exception ex) {notice.Text=ex.Message;}
             };
         }
@@ -167,17 +167,17 @@ namespace WordCalc {
             return Selected;
         }
         void EditSelected() {
-            Word.Window window=null;
             bool saved=false,foreground=false;
             Run(data=>{
-                window=doc.Application.ActiveWindow;
                 saved=data.Edit(data.Find(RequireId()),this,out foreground);
                 return "";
             });
             // Let the grid finish processing the click and refreshing its rows first.
             if(saved && !IsDisposed) BeginInvoke(new Action(()=>{
                 if(!Visible || IsDisposed) return;
-                WindowOwner.RestoreFocus(window,foreground || WindowOwner.GetForegroundWindow()==Handle);
+                if(foreground) WindowOwner.SetForegroundWindow(Handle);
+                Activate();
+                Current.Focus();
             }));
         }
         void Remove() {
@@ -195,14 +195,14 @@ namespace WordCalc {
     internal class FlattenDialog : Dialog {
         readonly CheckBox variables;
         public bool IncludeVariables {get{return variables.Checked;}}
-        public FlattenDialog() : base("Flatten to plain text",432,136) {
-            var warning=Caption("Calculations will become plain text. Save a copy first. You cannot undo this after closing the document.",14,14,404);
+        public FlattenDialog() : base("Flatten to plain text",380,136) {
+            var warning=Caption("Calculations will become plain text. Save a copy first. You cannot undo this after closing the document.",14,14,352);
             warning.Height=warning.GetPreferredSize(new Size(warning.Width,0)).Height;
-            variables=Place(new CheckBox{Text="Also convert variables to plain text"},14,warning.Bottom+8,404,24);
+            variables=Place(new CheckBox{Text="Also convert variables to plain text"},14,warning.Bottom+8,352,24);
             int buttons=variables.Bottom+12;
             ClientSize=new Size(ClientSize.Width,buttons+26+14);
-            AcceptButton=Cancel(222,buttons);
-            ActionButton("Flatten",324,buttons,94,()=>DialogResult=DialogResult.OK);
+            AcceptButton=Cancel(170,buttons);
+            ActionButton("Flatten",272,buttons,94,()=>DialogResult=DialogResult.OK);
         }
     }
 }

@@ -1,10 +1,8 @@
 $ErrorActionPreference="Stop"
 $csc="$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 New-Item -ItemType Directory -Force release\native-build | Out-Null
-.\node_modules\.bin\esbuild.cmd native/bridge.js --bundle --global-name=WordCalc --target=es2015 --format=iife --charset=ascii --outfile=release/native-build/engine.js
-if ($LASTEXITCODE) {throw "Bundle failed"}
-$options=@("/nologo","/codepage:65001","/nowarn:0649","/optimize+","/r:System.Web.Extensions.dll","/resource:release\native-build\engine.js,engine.js","native\Engine.cs")
-& $csc /out:release\native-build\Test.exe @options native\Test.cs
+$options=@("/nologo","/codepage:65001","/nowarn:0649","/optimize+","/r:System.Numerics.dll","/r:System.Runtime.Serialization.dll","native\Engine.cs","native\Parser.cs","native\Catalog.cs","native\Evaluator.cs","native\NaturalMath.cs","native\Values.cs")
+& $csc /out:release\native-build\Test.exe @options native\Test.cs native\FormulaTests.cs native\DocumentTests.cs
 if ($LASTEXITCODE) {throw "Compile failed"}
 & ./release\native-build\Test.exe
 if ($LASTEXITCODE) {throw "Engine test failed"}
@@ -18,7 +16,7 @@ if ($LASTEXITCODE) {throw "Add-in compile failed"}
 & $csc /nologo /codepage:65001 /target:exe /main:WordCalc.WordTest /out:release\native-build\WordTest.exe @interop /r:release\native-build\WordCalc.dll native\Setup.cs native\WordTest.cs
 if ($LASTEXITCODE) {throw "Word test compile failed"}
 
-$version=(Get-Content package.json -Raw | ConvertFrom-Json).version
+$version=[Reflection.AssemblyName]::GetAssemblyName((Resolve-Path release\native-build\WordCalc.dll)).Version.ToString(3)
 $build='release\native-build'
 $compiler="$build\nsis\Bin\makensis.exe"
 if (!(Test-Path -LiteralPath $compiler)) {

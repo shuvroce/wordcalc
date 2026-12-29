@@ -2,7 +2,7 @@
 
 WordCalc is a Windows COM add-in for desktop Microsoft Word. It inserts named
 variables and calculated results into documents. The Windows dialogs and
-bundled formula engine work offline.
+C# formula engine work offline.
 
 For installation, editing, formatting, and compatibility with existing documents,
 see the [user guide](native/README.md).
@@ -10,23 +10,19 @@ see the [user guide](native/README.md).
 ## Build
 
 Use Windows with desktop Word, the Office interop assemblies, .NET Framework
-4.8, PowerShell 7, Node.js 20 or later and NSIS 3. Put makensis.exe on PATH
+4.8, PowerShell 7 and NSIS 3. Put makensis.exe on PATH
 or unpack the [portable NSIS compiler](https://github.com/electron-userland/electron-builder-binaries/releases/download/nsis-3.0.4.1/nsis-3.0.4.1.7z)
 under `release/native-build/nsis` with `Bin/makensis.exe` inside it.
-Run these commands from the project root.
+Run the build from the project root.
 
 ```powershell
-npm ci
-npm run typecheck
-npm test
-npm run build
+pwsh -NoProfile -File .\native\build.ps1
 ```
 
-The build embeds the formula engine in WordCalc.dll, runs native engine tests,
+The build compiles the C# formula engine into WordCalc.dll, runs the engine tests,
 and generates the multi-size icon, wizard artwork and offline installer
-`release/WordCalc-Setup-1.9.13.exe`. A copy with the guide is packaged in
-`release/WordCalc-Native-Windows.zip`. The commands `npm run package` and
-`npm run package:native` run the same build. Node.js is only needed for development.
+`release/WordCalc-Setup-1.10.0.exe`. A copy with the guide is packaged in
+`release/WordCalc-Native-Windows.zip`.
 
 ## Test setup
 
@@ -46,8 +42,8 @@ check automatic updates when an older version is installed.
 ## Source layout
 
 - `native/` contains the COM add-in, Windows dialogs, document integration,
-  engine bridge, installers, build scripts and integration tests.
-- `src/engine/` contains the formula parser, evaluator, function catalog,
-  natural math input, dependency graph and formatting.
-- `src/word/` contains field data types, naming rules, duplicate handling
-  and document calculations used by the native add-in.
+  installer, build scripts and tests.
+- The C# engine uses Parser.cs and NaturalMath.cs for input, Evaluator.cs and
+  Catalog.cs for calculations, Values.cs for formatting, and Engine.cs for
+  document dependencies, names and diagnostics.
+- Test.cs, FormulaTests.cs and DocumentTests.cs run during every build.

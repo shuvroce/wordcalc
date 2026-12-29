@@ -66,16 +66,11 @@ namespace WordCalc {
                     }
                     if(inputs.Any(c=>c.BorderStyle!=BorderStyle.None))
                         throw new Exception("Input draws an extra border.");
-                    var mode=form.Controls.OfType<CheckBox>().Single(c=>c.Text=="Visual math");
+                    if(form.Controls.OfType<CheckBox>().Any(c=>c.Text=="Visual math") || !form.Controls.OfType<Equation>().Single().Visible) throw new Exception("Expected a single visual editor.");
                     var buttons=form.Controls.OfType<Button>();
                     formula.SelectAll();
                     buttons.Single(c=>c.Text=="√").PerformClick();
                     if(!formula.Text.StartsWith("SQRT((SIGMA(")) throw new Exception("Math template");
-                    mode.Checked=false;
-                    formula.SelectAll();
-                    buttons.Single(c=>c.Text=="TRUE").PerformClick();
-                    if(formula.Text!="TRUE") throw new Exception("Text palette");
-                    mode.Checked=true;
                     formula.SelectAll();
                     buttons.Single(c=>c.Text=="½").PerformClick();
                     if(!formula.Text.Contains("/")) throw new Exception("Fraction template");
@@ -141,7 +136,7 @@ namespace WordCalc {
                 form.Location=new Point(-15000,-15000);
                 form.Show();
                 Application.DoEvents();
-                float factor=786f/form.ClientSize.Width*percent/100;
+                float factor=666f/form.ClientSize.Width*percent/100;
                 form.AutoScaleMode=AutoScaleMode.None;
                 form.Scale(new SizeF(factor,factor));
                 using(var font=new Font(form.Font.FontFamily,form.Font.Size*factor)) {
@@ -221,6 +216,13 @@ namespace WordCalc {
                     if(result.name!="Net" || result.format.decimals!=4 || result.display!="$1,234.5 USD")
                         throw new Exception("Cross-document copy: "+result.name+" "+result.display);
                     CheckFieldBoxes(target,"Net");
+                    // A 1.9.8 portable tag without the corresponding document variable.
+                    var oldField=target.ContentControls[1];
+                    target.Variables["WordCalc_"+oldField.ID].Delete();
+                    oldField.Tag="wc3:c:{\"name\":\"Net\",\"expression\":\"1/8\",\"format\":{\"decimals\":null,\"thousands\":false,\"percent\":false,\"prefix\":\"€\",\"suffix\":\"\",\"date\":null}}";
+                    var recovered=new DocumentData(target).Calculate(false).fields.Single();
+                    if(recovered.name!="Net" || recovered.format.decimals!=null || recovered.display!="€0.125")
+                        throw new Exception("Existing portable field did not survive migration.");
                 } finally { CloseTestDocument(target); }
                 // Simulate an earlier build's formula-only tag before migration.
                 var old=source.ContentControls.Add(Word.WdContentControlType.wdContentControlText,source.Range(0,0));
@@ -290,7 +292,7 @@ namespace WordCalc {
                 InsertSelection(doc,true,"12.50","12.50");
                 if(table.Cell(1,1).Range.Text.TrimEnd('\r','\a')!="12.5" ||
                    table.Cell(1,1).Range.ContentControls.Count!=1 || table.Cell(1,2).Range.Text!="Keep\r\a")
-                    throw new Exception("Table selection replacement "+Engine.Json.Serialize(new[]{table.Cell(1,1).Range.Text,table.Cell(1,2).Range.Text,doc.Content.Text}));
+                    throw new Exception("Table selection replacement "+DocumentData.Json.Serialize(new[]{table.Cell(1,1).Range.Text,table.Cell(1,2).Range.Text,doc.Content.Text}));
                 Console.WriteLine("Selected text, cancellation and table replacement passed.");
             } finally { CloseTestDocument(doc); }
         }
@@ -336,49 +338,73 @@ namespace WordCalc {
             var data=new DocumentData(doc);
             var field=new Field{id="new",calc=true,expression="2+3"};
             data.Commit(data.Prepare(field,null),field,false);
-            doc.Range(2,2).Select();
+            doc.Range(0,0).Select();
+            data=new DocumentData(doc);
+            var variable=new Field{id="new",name="Units",text="3"};
+            data.Commit(data.Prepare(variable,null),variable,false);
+            doc.Range(4,4).Select();
             using(var manager=new Manager(doc))
             using(var timer=new Timer{Interval=200}) {
                 manager.Show(new WindowOwner(window.Hwnd));
                 Application.DoEvents();
-                manager.Controls.OfType<TabControl>().Single().SelectedIndex=1;
-                bool foreground=false;
+                var tabs=manager.Controls.OfType<TabControl>().Single();
+                bool foreground=false,nameFocused=false;
                 timer.Tick+=delegate {
                     var editor=Application.OpenForms.OfType<Editor>().FirstOrDefault();
                     if(editor==null) return;
                     timer.Stop();
-                    editor.Activate();
-                    WindowOwner.SetForegroundWindow(editor.Handle);
                     foreground=WindowOwner.GetForegroundWindow()==editor.Handle;
-                    editor.Controls.OfType<Dialog.InputFrame>().SelectMany(c=>c.Controls.OfType<TextBox>())
-                        .Single(t=>t.AccessibleName=="Formula").Text="6*7";
+                    var inputs=editor.Controls.OfType<Dialog.InputFrame>().SelectMany(c=>c.Controls.OfType<TextBox>());
+                    bool calc=tabs.SelectedIndex==1;
+                    if(calc) nameFocused=inputs.Single(t=>t.AccessibleName=="Name").Focused;
+                    inputs.Single(t=>t.AccessibleName==(calc?"Formula":"Value")).Text=calc?"Units*7":"6";
                     editor.AcceptButton.PerformClick();
                 };
-                timer.Start();
-                manager.Controls.OfType<Button>().Single(b=>b.Text=="Edit").PerformClick();
-                Application.DoEvents();
-                Console.WriteLine("Manager {0} value {1} range {2}-{3} focus {4} foreground {5}",manager.Visible,doc.ContentControls[1].Range.Text,window.Selection.Start,window.Selection.End,FocusClass(window.Hwnd),foreground);
-                if(!manager.Visible || doc.ContentControls[1].Range.Text!="42" ||
-                   window.Selection.Start!=2 || window.Selection.End!=2 || FocusClass(window.Hwnd)!="_WwG" ||
-                   (foreground && WindowOwner.GetForegroundWindow()!=new IntPtr(window.Hwnd)))
-                    throw new Exception("Manage Fields save lost focus, selection or result.");
-                Console.WriteLine("Manage Fields save passed. Foreground check: "+foreground);
-                manager.Activate();
-                WindowOwner.SetForegroundWindow(manager.Handle);
-                manager.Controls.OfType<TabControl>().Single().Focus();
-                Application.DoEvents();
+                for(int i=0;i<2;i++) {
+                    tabs.SelectedIndex=i;
+                    timer.Start();
+                    manager.Controls.OfType<Button>().Single(b=>b.Text=="Edit").PerformClick();
+                    Application.DoEvents();
+                    var grid=tabs.SelectedTab.Controls.OfType<DataGridView>().Single();
+                    if(!manager.Visible || !grid.ContainsFocus || tabs.SelectedIndex!=i ||
+                       doc.ContentControls[i+1].Range.Text!=(i==0?"6":"42") ||
+                       (foreground && WindowOwner.GetForegroundWindow()!=manager.Handle))
+                        throw new Exception("Manage Fields lost focus or result on tab "+i+" focus "+FocusClass(window.Hwnd));
+                    Console.WriteLine("Manager tab "+i+" retained focus. Foreground check: "+foreground);
+                }
+                if(!nameFocused) throw new Exception("Calculation name did not receive initial focus.");
                 bool active=WindowOwner.GetForegroundWindow()==manager.Handle;
                 Console.WriteLine("Before close: "+FocusClass(window.Hwnd)+" foreground "+active);
                 manager.Close();
                 Application.DoEvents();
                 Console.WriteLine("After close: "+FocusClass(window.Hwnd));
-                if(FocusClass(window.Hwnd)!="_WwG" || window.Selection.Start!=2 ||
+                if(FocusClass(window.Hwnd)!="_WwG" || window.Selection.Start!=4 ||
                    (active && WindowOwner.GetForegroundWindow()!=new IntPtr(window.Hwnd)))
                     throw new Exception("Closing Manage Fields lost focus.");
             }
         }
+        static void BenchmarkHighlight(Word.Document doc) {
+            const int count=200;
+            doc.Content.Text=String.Concat(Enumerable.Repeat("1 ",count));
+            for(int i=count-1;i>=0;i--) {
+                var cc=doc.ContentControls.Add(Word.WdContentControlType.wdContentControlText,doc.Range(i*2,i*2+1));
+                cc.Tag=i%2==0?"wc2:v:x"+i:"wc2:c:1";
+            }
+            new DocumentData(doc).Calculate(true);
+            foreach(bool enabled in new[]{true,false,true,false}) {
+                var timer=System.Diagnostics.Stopwatch.StartNew();
+                DocumentData.Highlight(doc,enabled);
+                timer.Stop();
+                Console.WriteLine("{0} fields, highlight {1}: {2} ms",count,enabled,timer.ElapsedMilliseconds);
+                if(doc.ContentControls[1].Range.HighlightColorIndex!=(enabled?Word.WdColorIndex.wdTurquoise:Word.WdColorIndex.wdNoHighlight) ||
+                   doc.ContentControls[count].Range.HighlightColorIndex!=(enabled?Word.WdColorIndex.wdGray25:Word.WdColorIndex.wdNoHighlight))
+                    throw new Exception("Unexpected benchmark colors");
+            }
+        }
         [STAThread] static int Main(string[] args) {
             Application.EnableVisualStyles();
+            Dialog.PositionKey=@"Software\WordCalcPositionTest_"+Guid.NewGuid().ToString("N");
+            AppDomain.CurrentDomain.ProcessExit+=delegate { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(Dialog.PositionKey,false); };
             using(var dlg=new FlattenDialog()) {
                 if(dlg.StartPosition!=FormStartPosition.CenterScreen) throw new Exception("Dialog alignment");
                 dlg.Opacity=0;
@@ -387,7 +413,15 @@ namespace WordCalc {
                 if(Math.Abs(dlg.Left-area.Left-(area.Width-dlg.Width)/2)>1 ||
                    Math.Abs(dlg.Top-area.Top-(area.Height-dlg.Height)/2)>1)
                     throw new Exception("Dialog did not open at screen center.");
+                var moved=new Point(area.Left+12,area.Top+16);
+                dlg.Location=moved;
                 dlg.Close();
+                using(var reopened=new FlattenDialog()) {
+                    reopened.Opacity=0;
+                    reopened.Show();
+                    if(reopened.Location!=moved) throw new Exception("Dialog position was not restored: "+reopened.Location);
+                    reopened.Close();
+                }
             }
             var sum=new Expression {kind="binary",@operator="+"};
             var product=new Expression {kind="binary",@operator="*"};
@@ -436,9 +470,10 @@ namespace WordCalc {
                 if(!addon.Connect) throw new Exception("Word did not connect the COM add-in.");
                 Console.WriteLine("Connected to Word "+app.Version);
                 doc=app.Documents.Add();
+                if(args.Contains("--benchmark")) { BenchmarkHighlight(doc); return 0; }
                 if(args.Contains("--focus")) { CheckCancelFocus(doc); CheckManagerFocus(doc); return 0; }
                 if(DocumentData.ReadHighlight(doc)) throw new Exception("Default highlight");
-                new DocumentData(doc).Highlight(true);
+                DocumentData.Highlight(doc,true);
                 if(!DocumentData.ReadHighlight(doc)) throw new Exception("Saved highlight");
                 doc.Content.Text="Units:    Total:    ";
                 var v=new Field{id="new",name="Units",text="7"};
@@ -453,7 +488,16 @@ namespace WordCalc {
                 if(price.Range.HighlightColorIndex!=Word.WdColorIndex.wdTurquoise ||
                    total.Range.HighlightColorIndex!=Word.WdColorIndex.wdGray25)
                     throw new Exception("New fields did not inherit highlighting.");
-                new DocumentData(doc).Highlight(false);
+                price.Range.HighlightColorIndex=Word.WdColorIndex.wdYellow;
+                bool redraw=app.ScreenUpdating;
+                try {
+                    app.ScreenUpdating=false;
+                    DocumentData.Highlight(doc,false);
+                    if(app.ScreenUpdating || price.Range.HighlightColorIndex!=Word.WdColorIndex.wdYellow ||
+                       total.Range.HighlightColorIndex!=Word.WdColorIndex.wdNoHighlight)
+                        throw new Exception("Clear changed manual highlighting or screen updates.");
+                } finally { app.ScreenUpdating=redraw; }
+                price.Range.HighlightColorIndex=Word.WdColorIndex.wdNoHighlight;
                 CheckFieldBoxes(doc,"Units","");
                 if(total.Range.Text!="42" || !total.LockContents) throw new Exception("Expected locked 42, got "+total.Range.Text);
                 // Connect the build under test only while exercising automatic updates.
@@ -487,6 +531,12 @@ namespace WordCalc {
                 doc.ContentControls[1].Title="WordCalc variable: Units";
                 doc.ContentControls[2].Tag="c";
                 doc.ContentControls[2].Title="=Units*8";
+                DocumentData.Highlight(doc,true);
+                if(doc.ContentControls[1].Range.HighlightColorIndex!=Word.WdColorIndex.wdTurquoise ||
+                   doc.ContentControls[2].Range.HighlightColorIndex!=Word.WdColorIndex.wdGray25 ||
+                   doc.ContentControls[2].Tag!="c" || app.ScreenUpdating!=redraw)
+                    throw new Exception("Legacy highlight changed tags, colors or screen updates.");
+                DocumentData.Highlight(doc,false);
                 foreach(Word.ContentControl control in doc.ContentControls)
                     control.Appearance=Word.WdContentControlAppearance.wdContentControlHidden;
                 new DocumentData(doc).Calculate(false);
@@ -496,14 +546,14 @@ namespace WordCalc {
                 if(!text.Contains("72")) throw new Exception("Persistence failed.");
                 var view=new DocumentData(doc);
                 var units=view.Inspect().fields[0];
-                view.Highlight(true);
+                DocumentData.Highlight(doc,true);
                 if(doc.ContentControls[2].Range.HighlightColorIndex!=Word.WdColorIndex.wdGray25)
                     throw new Exception("Expected Gray 25% on calculation.");
                 CheckFieldBoxes(doc,"Units","");
-                if(!view.Highlighted || !doc.ContentControls[2].LockContents) throw new Exception("Highlight failed.");
-                view.Highlight(false);
+                if(!DocumentData.ReadHighlight(doc) || !doc.ContentControls[2].LockContents) throw new Exception("Highlight failed.");
+                DocumentData.Highlight(doc,false);
                 CheckFieldBoxes(doc,"Units","");
-                if(view.Highlighted) throw new Exception("Clear highlights failed.");
+                if(DocumentData.ReadHighlight(doc)) throw new Exception("Clear highlights failed.");
                 var renamed=units.Copy(); renamed.name="CountA";
                 view.Commit(view.Prepare(renamed,units),renamed,false);
                 view=new DocumentData(doc);
@@ -598,7 +648,7 @@ namespace WordCalc {
                 if(reopened[0].display!="98") throw new Exception("Copy persistence.");
                 Console.WriteLine("Copied field references passed.");
                 string json="{\"calcs\":{\"99\":{\"name\":\"area\",\"expression\":\"6*7\",\"format\":{\"decimals\":3}}}}";
-                var xml="<we:property xmlns:we='http://schemas.microsoft.com/office/webextensions/webextension/2010/11' name='wordcalc.v1' value='"+Engine.Json.Serialize(json)+"'/>";
+                var xml="<we:property xmlns:we='http://schemas.microsoft.com/office/webextensions/webextension/2010/11' name='wordcalc.v1' value='"+DocumentData.Json.Serialize(json)+"'/>";
                 var legacy=DocumentData.Legacy(xml)["99"];
                 if(legacy.name!="area" || legacy.format.decimals!=3) throw new Exception("Legacy metadata");
                 CheckCalculationCopies(app);
