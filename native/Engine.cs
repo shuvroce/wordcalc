@@ -76,12 +76,30 @@ namespace WordCalc {
                 return name+" is reserved.";
             return null;
         }
+        static string GenerateName(bool calc,HashSet<string> taken) {
+            string name;
+            do { name=(calc?"calc_":"var_")+Guid.NewGuid().ToString("N").Substring(0,6); }
+            while(!taken.Add(name));
+            return name;
+        }
+        internal static void NameLegacyFields(List<Field> fields) {
+            // Use the existing Word control ID until saved, so repeated reads and
+            // cancelled dialogs agree without writing to the document.
+            if(!fields.Any(f=>String.IsNullOrWhiteSpace(f.name))) return;
+            var taken=new HashSet<string>(fields.Select(f=>f.name),Names);
+            foreach(var f in fields.Where(f=>String.IsNullOrWhiteSpace(f.name))) {
+                string stem=(f.calc?"calc_":"var_")+f.id.TrimStart('-');
+                f.name=stem;
+                for(int i=2;!taken.Add(f.name);i++) f.name=stem+"_"+i.ToString(Invariant);
+            }
+        }
         static void AssignCopyNames(IEnumerable<Field> fields) {
             var taken=new HashSet<string>(fields.Select(f=>f.name),Names);
             var seen=new HashSet<string>(Names);
             // A paste can be above the source. Preserve document order in the result.
             foreach(var f in fields.OrderBy(f=>f.calc).ThenBy(f=>f.pendingCopy)) {
-                if(String.IsNullOrEmpty(f.name) || seen.Add(f.name)) continue;
+                if(String.IsNullOrWhiteSpace(f.name)) f.name=GenerateName(f.calc,taken);
+                if(seen.Add(f.name)) continue;
                 string stem=Regex.Replace(f.name.Trim(),@"^[1-9]\d*__","");
                 string plain=Regex.Replace(stem,@"__\d+$","");
                 if(plain!="") stem=plain;
@@ -99,7 +117,8 @@ namespace WordCalc {
             if(edit!=null) {
                 var candidate=edit.Copy();
                 candidate.name=(candidate.name??"").Trim();
-                if(!candidate.calc || candidate.name!="") {
+                if(candidate.name=="") candidate.name=GenerateName(candidate.calc,new HashSet<string>(items.Select(f=>f.name),Names));
+                else {
                     string error=Validate(candidate.name);
                     if(error!=null) throw new ArgumentException(error);
                     if(items.Any(f=>f.id!=edit.id && Names.Equals(f.name,candidate.name)))
@@ -108,7 +127,7 @@ namespace WordCalc {
                 if(candidate.calc) PrepareFormula(candidate,items,result,preview);
                 int index=result.fields.FindIndex(f=>f.id==candidate.id);
                 result.fields[index]=candidate;
-                if(!String.IsNullOrEmpty(previous) && previous!=candidate.name && candidate.name!="")
+                if(!String.IsNullOrEmpty(previous) && previous!=candidate.name)
                     foreach(var f in result.fields.Where(f=>f.calc && !String.IsNullOrEmpty(f.expression)))
                         f.expression=Parser.Rename(f.expression,previous,candidate.name);
             }

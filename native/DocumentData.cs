@@ -136,6 +136,16 @@ namespace WordCalc {
                     copy.hasMeta=true;
                 }
             }
+            Engine.NameLegacyFields(fields);
+        }
+        internal List<ReferencePicker.Span> Spans(IEnumerable<Field> items) {
+            var spans=new List<ReferencePicker.Span>();
+            foreach(var item in items) {
+                if(String.IsNullOrEmpty(item.name)) continue;
+                var range=controls[item.id].Range;
+                spans.Add(new ReferencePicker.Span(item.name,range.Start,range.End,item.id));
+            }
+            return spans;
         }
         internal Field[] Snapshot() { return fields.ToArray(); }
         internal bool Matches(Field[] previous) {
@@ -186,6 +196,7 @@ namespace WordCalc {
             Apply(result,null,manual);
             return result;
         }
+        internal static event Action<Word.Document> Changed;
         void Apply(Result result,Field edit,bool manual) {
             bool highlight=Highlighted;
             int updated=0,adopted=0;
@@ -207,6 +218,7 @@ namespace WordCalc {
                 if(old==null || (highlight && (changed || manual || missing))) SetHighlight(f.calc,cc,highlight);
             }
             result.adopted=adopted;
+            if(Changed!=null) Changed(doc);
             if(manual) {
                 doc.Application.StatusBar="WordCalc updated "+updated+" fields.";
                 if(result.problems.Length>0) Notice.Info(new WindowOwner(doc.Application.ActiveWindow.Hwnd),"Calculation Problems",result.Summary);
@@ -230,6 +242,7 @@ namespace WordCalc {
             try { cc.Delete(!keepText); }
             catch { if(locked) cc.LockContents=true; throw; }
             if(meta.ContainsKey(Key(f.id))) meta[Key(f.id)].Delete();
+            if(Changed!=null) Changed(doc);
         }
         internal void Reveal(string id) { controls[id].Range.Select(); }
         internal Field Find(string id) {
@@ -365,6 +378,10 @@ namespace WordCalc {
                 if(data==null) data=new DocumentData(doc);
                 return data.Prepare(f,original,preview);
             })) {
+                if(f.calc) dialog.PickReferences=editor=>{
+                    var picked=ReferencePicker.Run(editor,owner as Form,window,data.Spans(data.EditorFields.Where(x=>x.id!=f.id)));
+                    return picked==null?null:String.Join(", ",picked.Select(x=>x.Name));
+                };
                 dialog.FormClosing+=delegate { editorActive=WindowOwner.GetForegroundWindow()==dialog.Handle; };
                 var result=dialog.ShowDialog(owner??new WindowOwner(window.Hwnd));
                 foreground=editorActive;

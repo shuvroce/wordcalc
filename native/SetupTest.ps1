@@ -3,6 +3,25 @@ $build=Join-Path $PSScriptRoot '..\release\native-build'
 $folder=Join-Path $env:LOCALAPPDATA 'WordCalcSetupTest'
 $arp='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\WordCalcSetupTest'
 $key='HKCU:\Software\WordCalcSetupTest'
+function Test-RegistrationViews([bool]$installed) {
+    $path='Software\Classes\CLSID\{75F18F45-B6DB-4D76-8281-78DB73D17CA8}'
+    foreach ($view in 'Registry32','Registry64') {
+        $root=[Microsoft.Win32.RegistryKey]::OpenBaseKey('CurrentUser',$view)
+        try {
+            $cls=$root.OpenSubKey($path)
+            if ([bool]$cls -ne $installed) {throw "Unexpected registration in $view"}
+            if ($installed) {
+                $server=$cls.OpenSubKey('InprocServer32')
+                if (([uri]$server.GetValue('CodeBase')).LocalPath -ne "$folder\WordCalc.dll") {throw "Incorrect DLL in $view"}
+            }
+        } finally {
+            if ($server) { $server.Dispose() }
+            if ($cls) { $cls.Dispose() }
+            $root.Dispose()
+        }
+    }
+}
+Test-RegistrationViews $false
 if ((Test-Path $folder) -or (Test-Path $arp) -or (Test-Path $key)) {throw 'Test location already in use'}
 function Run-TestInstaller([string]$file) {
     $proc=Start-Process -FilePath $file -ArgumentList '/S' -WindowStyle Hidden -PassThru -Wait
@@ -14,6 +33,7 @@ $doc=Join-Path $folder untouched.txt
 try {
     foreach ($pass in 'Install','Repair') {
         Run-TestInstaller "$build\SetupTest.exe"
+        Test-RegistrationViews $true
         $entry=Get-ItemProperty $arp
         if ($entry.DisplayVersion -ne $version -or $entry.UninstallString -ne ('"'+$uninstaller+'"')) {throw 'Wrong app entry'}
         if ((Get-ItemProperty "$key\Word").LoadBehavior -ne 3) {throw 'Word registration missing'}
@@ -33,6 +53,7 @@ try {
 } finally {
     if (Test-Path $uninstaller) { Run-TestInstaller $uninstaller }
 }
+Test-RegistrationViews $false
 if ((Test-Path $key) -or (Test-Path $arp) -or ((Get-Content $doc) -ne 'Keep')) {throw 'Uninstall check failed'}
 Remove-Item -LiteralPath $doc
 if (Get-ChildItem -Force $folder) {throw 'Uninstall left files'}

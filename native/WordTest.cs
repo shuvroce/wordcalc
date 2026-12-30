@@ -383,6 +383,147 @@ namespace WordCalc {
                     throw new Exception("Closing Manage Fields lost focus.");
             }
         }
+        static bool Gesture(ReferencePicker picker,Point first,Point last) {
+            bool visible=false;
+            var guides=picker.OwnedForms.Single(f=>!(f is Dialog));
+            foreach(string method in new[]{"OnMouseDown","OnMouseMove","OnMouseUp"}) {
+                var p=picker.PointToClient(method=="OnMouseDown"?first:last);
+                typeof(Control).GetMethod(method,System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)
+                    .Invoke(picker,new object[]{new MouseEventArgs(MouseButtons.Left,1,p.X,p.Y,0)});
+                if(method=="OnMouseMove") {
+                    using(var image=new Bitmap(guides.Width,guides.Height)) {
+                        guides.DrawToBitmap(image,guides.ClientRectangle);
+                        var a=guides.PointToClient(first);
+                        int pixels=0;
+                        for(int x=Math.Max(0,a.X-24);x<Math.Min(image.Width,a.X+24);x++)
+                            for(int y=Math.Max(0,a.Y-24);y<Math.Min(image.Height,a.Y+24);y++)
+                                if(image.GetPixel(x,y).ToArgb()==SystemColors.Highlight.ToArgb()) pixels++;
+                        visible=pixels>0;
+                    }
+                }
+            }
+            return visible;
+        }
+        static void CheckPicker(Word.Document doc,bool cancel) {
+            doc.Application.Visible=true;
+            doc.Application.ScreenRefresh();
+            var points=new List<Point>();
+            foreach(Word.ContentControl cc in doc.ContentControls) {
+                int x,y,w,h;
+                doc.ActiveWindow.GetPoint(out x,out y,out w,out h,cc.Range);
+                points.Add(new Point(x+w/3,y+h/2));
+            }
+            doc.Range(0,0).Select();
+            string actual=null;
+            int stage=0;
+            bool outlines=true;
+            using(var timer=new Timer{Interval=250}) {
+                timer.Tick+=delegate {
+                    var editor=Application.OpenForms.OfType<Editor>().FirstOrDefault();
+                    if(editor==null) return;
+                    var box=editor.Controls.OfType<Dialog.InputFrame>().SelectMany(t=>t.Controls.OfType<TextBox>()).Single(t=>t.AccessibleName=="Formula");
+                    if(stage==0) {
+                        stage++;
+                        box.Text="SUM(□)";
+                        box.Select(4,1);
+                        editor.BeginInvoke(new Action(()=>editor.Controls.OfType<Button>().Single(b=>b.Text=="Pick").PerformClick()));
+                    } else if(stage==1) {
+                        var picker=Application.OpenForms.OfType<ReferencePicker>().FirstOrDefault();
+                        if(picker==null) { if(editor.Visible && editor.Enabled) editor.Close(); return; }
+                        stage++;
+                        var bar=picker.OwnedForms.OfType<Dialog>().Single();
+                        outlines &= Gesture(picker,points[0],points[0]);
+                        outlines &= Gesture(picker,points[0],points[0]);
+                        outlines &= Gesture(picker,points[1],points[1]);
+                        outlines &= Gesture(picker,points[1],points[0]);
+                        var done=bar.Controls.OfType<Button>().Single(b=>b.Text=="Done");
+                        if(done.Enabled && !cancel) done.PerformClick(); else bar.Close();
+                    } else {
+                        timer.Stop();
+                        actual=box.Text;
+                        editor.CancelButton.PerformClick();
+                    }
+                };
+                timer.Start();
+                DocumentData.Insert(doc,true);
+            }
+            if(!outlines || stage!=2 || actual!=(cancel?"SUM(□)":"SUM("+doc.ContentControls[2].Title+", "+doc.ContentControls[1].Title+")") || doc.Application.Selection.Start!=0)
+                throw new Exception("Picker returned "+actual);
+            if(!cancel) using(var summary=new SelectionSummary(doc))
+            using(var timer=new Timer{Interval=200}) {
+                summary.Show(new WindowOwner(doc.ActiveWindow.Hwnd));
+                timer.Tick+=delegate {
+                    var picker=Application.OpenForms.OfType<ReferencePicker>().Single();
+                    timer.Stop();
+                    var bar=picker.OwnedForms.OfType<Dialog>().Single();
+                    Gesture(picker,points[1],points[1]);
+                    Gesture(picker,points[0],points[0]);
+                    var done=bar.Controls.OfType<Button>().Single(b=>b.Text=="Done");
+                    if(done.Enabled) done.PerformClick(); else bar.Close();
+                };
+                timer.Start();
+                summary.Controls.OfType<Button>().Single(b=>b.Text=="Pick").PerformClick();
+                var labels=summary.Controls.OfType<Label>().Select(l=>l.Text).ToArray();
+                if(!labels.Contains("49") || !labels.Contains("-35")) throw new Exception("Summary picker "+String.Join(",",labels));
+                summary.SelectionChanged();
+                System.Threading.Thread.Sleep(180);
+                Application.DoEvents();
+                if(!summary.Controls.OfType<Label>().Any(l=>l.Text=="No numeric fields selected")) throw new Exception("Live selection");
+                Console.WriteLine("Summary picker and return to live selection passed.");
+            }
+            Console.WriteLine(cancel?"Picker cancellation passed.":"Toggle, reverse drag, formula insertion and original caret passed.");
+        }
+        static void CheckSummary(Word.Document doc) {
+            var table=doc.Tables.Add(doc.Range(0,0),3,2);
+            for(int row=1;row<=3;row++) for(int col=1;col<=2;col++) {
+                var cell=table.Cell(row,col);
+                cell.Range.Text=col==2?"999":new[]{"100","20","30"}[row-1];
+                var r=cell.Range;
+                r.MoveEnd(Word.WdUnits.wdCharacter,-1);
+                var cc=doc.ContentControls.Add(Word.WdContentControlType.wdContentControlText,r);
+                cc.Tag=col==1 && row==3?"wc2:c:15*2":"wc2:v:x"+row+col;
+            }
+            var sel=doc.Application.Selection;
+            int start=doc.Content.End-1;
+            doc.Range(start,start).Text="1234  55\rtext  77";
+            var first=doc.ContentControls.Add(Word.WdContentControlType.wdContentControlText,doc.Range(start+6,start+8));
+            first.Tag="wc2:v:First";
+            int last=doc.Content.End-1;
+            var second=doc.ContentControls.Add(Word.WdContentControlType.wdContentControlText,doc.Range(last-2,last));
+            second.Tag="wc2:c:70+7";
+            using(var summary=new SelectionSummary(doc)) {
+                table.Columns[1].Select();
+                var stats=String.Join(",",SelectionSummary.Statistics(summary.Read(sel)));
+                if(!SelectionSummary.InTable(sel) || stats!="3,150,50,20,100,50") throw new Exception("Column: "+stats);
+                summary.Opacity=0;
+                summary.Show();
+                Application.DoEvents();
+                if(!summary.Controls.OfType<Label>().Any(l=>l.Text=="150")) throw new Exception("Initial summary");
+                table.Cell(1,1).Range.Select();
+                summary.Queue();
+                System.Threading.Thread.Sleep(180);
+                Application.DoEvents();
+                if(summary.Controls.OfType<Label>().Any(l=>l.Text=="150")) throw new Exception("Stale summary");
+                if(summary.Read(sel).Single()!=100) throw new Exception("Single cell");
+                table.Cell(1,1).Merge(table.Cell(1,2));
+                table.Cell(1,1).Select();
+                if(summary.Read(sel).Sum()!=1099) throw new Exception("Merged cell");
+                table.Select();
+                if(summary.Read(sel).Count!=6) throw new Exception("Whole table");
+                doc.Range(doc.Content.End-1,doc.Content.End-1).Select();
+                if(SelectionSummary.InTable(sel)) throw new Exception("Outside table");
+                if(SelectionSummary.Statistics(new List<double>{-1.125,2,0})[2]!="0.29") throw new Exception("Average");
+                doc.Range(first.Range.Start+1,first.Range.Start+1).Select();
+                if(!summary.Read(sel).SequenceEqual(new[]{55d})) throw new Exception("Single field");
+                doc.Range(start,doc.Content.End).Select();
+                if(!summary.Read(sel).SequenceEqual(new[]{55d,77d})) throw new Exception("Paragraphs");
+                doc.Range(start,start+4).Select();
+                if(summary.Read(sel).Count!=0) throw new Exception("Ordinary numbers");
+                doc.Content.Select();
+                if(summary.Read(sel).Count!=8) throw new Exception("Whole document "+summary.Read(sel).Count);
+                Console.WriteLine("Table and text summary checks passed.");
+            }
+        }
         static void BenchmarkHighlight(Word.Document doc) {
             const int count=200;
             doc.Content.Text=String.Concat(Enumerable.Repeat("1 ",count));
@@ -432,10 +573,10 @@ namespace WordCalc {
                 throw new Exception("Incorrect equation grouping.");
             var ribbon=new System.Xml.XmlDocument();
             ribbon.LoadXml(new Addin().GetCustomUI(""));
-            if(ribbon.GetElementsByTagName("button").Count!=6 || ribbon.GetElementsByTagName("toggleButton").Count!=1) throw new Exception("Ribbon button count");
+            if(ribbon.GetElementsByTagName("button").Count!=9 || ribbon.GetElementsByTagName("toggleButton").Count!=1) throw new Exception("Ribbon button count");
             var keys=new HashSet<string>();
             foreach(System.Xml.XmlElement button in ribbon.SelectNodes("//*[local-name()='button' or local-name()='toggleButton']")) {
-                if(!button.HasAttribute("imageMso") || button.GetAttribute("screentip")=="" ||
+                if(button.GetAttribute("imageMso")=="" || button.GetAttribute("screentip")=="" ||
                    button.GetAttribute("supertip")=="" || !keys.Add(button.GetAttribute("keytip")))
                     throw new Exception("Ribbon icon, ScreenTip or KeyTip missing or duplicated.");
             }
@@ -443,14 +584,14 @@ namespace WordCalc {
                 if(DocumentShortcuts.Command(key,Keys.Control)!="wcVariable" ||
                    DocumentShortcuts.Command(key,Keys.Alt)!="wcFormula" ||
                    DocumentShortcuts.Command(key,Keys.Alt|Keys.Control)!=null ||
-                   DocumentShortcuts.Command(key,Keys.Control|Keys.Shift)!=null ||
+                   DocumentShortcuts.Command(key,Keys.Control|Keys.Shift)!="wcSummary" ||
                    DocumentShortcuts.Command(key,Keys.None)!=null)
                     throw new Exception("Document shortcut modifiers");
             }
             var group=ribbon.GetElementsByTagName("group")[0];
             var ids=String.Join(",",group.ChildNodes.Cast<System.Xml.XmlElement>().Select(el=>el.GetAttribute("id")));
-            if(ids!="wcVariable,wcFormula,wcManage,wcBeforeUpdate,wcUpdate,wcAfterUpdate,wcHighlight,wcFlatten,wcRepair"
-                || ribbon.GetElementsByTagName("separator").Count!=2 ||
+            if(ids!="wcVariable,wcFormula,wcManage,wcBeforeUpdate,wcUpdate,wcAfterUpdate,wcHighlight,wcFlatten,wcRepair,wcBeforeSummary,wcSummary,wcLicense,wcAbout"
+                || ribbon.GetElementsByTagName("separator").Count!=3 || ribbon.SelectNodes("//*[@showLabel='false' and ((@id='wcSummary' and @imageMso='AutoSum') or (@id='wcLicense' and @imageMso='FilePermission') or (@id='wcAbout' and @imageMso='About'))]").Count!=3 ||
                 group.ChildNodes[0].Attributes["imageMso"].Value!="FieldInsert" ||
                 group.ChildNodes[1].Attributes["imageMso"].Value!="TableFormulaDialog")
                 throw new Exception("Ribbon groups or icons");
@@ -470,21 +611,27 @@ namespace WordCalc {
                 if(!addon.Connect) throw new Exception("Word did not connect the COM add-in.");
                 Console.WriteLine("Connected to Word "+app.Version);
                 doc=app.Documents.Add();
+                if(args.Contains("--summary")) { CheckSummary(doc); return 0; }
                 if(args.Contains("--benchmark")) { BenchmarkHighlight(doc); return 0; }
                 if(args.Contains("--focus")) { CheckCancelFocus(doc); CheckManagerFocus(doc); return 0; }
                 if(DocumentData.ReadHighlight(doc)) throw new Exception("Default highlight");
                 DocumentData.Highlight(doc,true);
                 if(!DocumentData.ReadHighlight(doc)) throw new Exception("Saved highlight");
                 doc.Content.Text="Units:    Total:    ";
-                var v=new Field{id="new",name="Units",text="7"};
+                var v=new Field{id="new",name=args.Contains("--pick")?"":"Units",text="7"};
                 doc.Range(7,7).Select();
                 new DocumentData(doc).Commit(Engine.Run(new List<Field>{v},v),v);
                 var price=doc.ContentControls[1];
+                v.name=price.Title;
+                if(args.Contains("--pick") && !v.name.StartsWith("var_")) throw new Exception("Missing variable name");
                 var pos=doc.Content.End-1;
                 doc.Range(pos,pos).Select();
-                var c=new Field{id="new",calc=true,expression="=Units*6"};
+                var c=new Field{id="new",calc=true,expression="="+v.name+"*6"};
                 new DocumentData(doc).Commit(Engine.Run(new List<Field>{v,c},c),c);
                 var total=doc.ContentControls[2];
+                c.name=total.Title;
+                if(!c.name.StartsWith("calc_")) throw new Exception("Missing generated name");
+                if(args.Contains("--pick")) { CheckPicker(doc,true); CheckPicker(doc,false); return 0; }
                 if(price.Range.HighlightColorIndex!=Word.WdColorIndex.wdTurquoise ||
                    total.Range.HighlightColorIndex!=Word.WdColorIndex.wdGray25)
                     throw new Exception("New fields did not inherit highlighting.");
@@ -498,7 +645,7 @@ namespace WordCalc {
                         throw new Exception("Clear changed manual highlighting or screen updates.");
                 } finally { app.ScreenUpdating=redraw; }
                 price.Range.HighlightColorIndex=Word.WdColorIndex.wdNoHighlight;
-                CheckFieldBoxes(doc,"Units","");
+                CheckFieldBoxes(doc,"Units",c.name);
                 if(total.Range.Text!="42" || !total.LockContents) throw new Exception("Expected locked 42, got "+total.Range.Text);
                 // Connect the build under test only while exercising automatic updates.
                 var testAddin=new Addin();
@@ -526,7 +673,7 @@ namespace WordCalc {
                 doc.SaveAs2(file,Word.WdSaveFormat.wdFormatXMLDocument,AddToRecentFiles:false);
                 CloseTestDocument(doc);
                 doc=app.Documents.Open(file,AddToRecentFiles:false);
-                CheckFieldBoxes(doc,"Units","");
+                CheckFieldBoxes(doc,"Units",c.name);
                 doc.ContentControls[1].Tag="v";
                 doc.ContentControls[1].Title="WordCalc variable: Units";
                 doc.ContentControls[2].Tag="c";
@@ -540,7 +687,7 @@ namespace WordCalc {
                 foreach(Word.ContentControl control in doc.ContentControls)
                     control.Appearance=Word.WdContentControlAppearance.wdContentControlHidden;
                 new DocumentData(doc).Calculate(false);
-                CheckFieldBoxes(doc,"Units","");
+                CheckFieldBoxes(doc,"Units",c.name);
                 var text=doc.Content.Text;
                 Console.WriteLine(text);
                 if(!text.Contains("72")) throw new Exception("Persistence failed.");
@@ -549,10 +696,10 @@ namespace WordCalc {
                 DocumentData.Highlight(doc,true);
                 if(doc.ContentControls[2].Range.HighlightColorIndex!=Word.WdColorIndex.wdGray25)
                     throw new Exception("Expected Gray 25% on calculation.");
-                CheckFieldBoxes(doc,"Units","");
+                CheckFieldBoxes(doc,"Units",c.name);
                 if(!DocumentData.ReadHighlight(doc) || !doc.ContentControls[2].LockContents) throw new Exception("Highlight failed.");
                 DocumentData.Highlight(doc,false);
-                CheckFieldBoxes(doc,"Units","");
+                CheckFieldBoxes(doc,"Units",c.name);
                 if(DocumentData.ReadHighlight(doc)) throw new Exception("Clear highlights failed.");
                 var renamed=units.Copy(); renamed.name="CountA";
                 view.Commit(view.Prepare(renamed,units),renamed,false);
@@ -561,7 +708,7 @@ namespace WordCalc {
                 view=new DocumentData(doc);
                 var rewritten=view.Calculate(false);
                 if(rewritten.fields[1].expression!="CountA*8" || rewritten.fields[1].display!="88") throw new Exception("Rename failed.");
-                CheckFieldBoxes(doc,"CountA","");
+                CheckFieldBoxes(doc,"CountA",c.name);
                 view.Reveal(units.id);
                 doc.Range(0,0).Select();
                 doc.ContentControls[1].Tag="";
@@ -570,7 +717,7 @@ namespace WordCalc {
                 Console.WriteLine(new DocumentData(doc).Repair());
                 if(doc.ContentControls[1].Tag!="wc2:v:CountA" || !doc.ContentControls[2].Tag.StartsWith("wc3:c:")) throw new Exception("Tag repair failed.");
                 if(doc.Variables.Cast<Word.Variable>().Any(x=>x.Name=="WordCalc_12345678901")) throw new Exception("Orphan metadata");
-                CheckFieldBoxes(doc,"CountA","");
+                CheckFieldBoxes(doc,"CountA",c.name);
                 DrawDialogs(doc);
                 if(!doc.Content.Text.Contains("96")) throw new Exception("Inline edit was not applied");
                 Console.WriteLine("Native dialog controls passed.");
@@ -593,7 +740,7 @@ namespace WordCalc {
                 view=new DocumentData(doc);
                 if(view.Find(fallback.ID).expression!="6*7") throw new Exception("Missing tag backup.");
                 view.Repair();
-                CheckFieldBoxes(doc,"");
+                CheckFieldBoxes(doc,view.Find(fallback.ID).name);
                 view.Remove(view.Find(fallback.ID),true);
                 if(!doc.Content.Text.StartsWith("42")) throw new Exception("Unlink failed");
                 var longFormula=new Field{id="new",calc=true,expression=String.Join("+",Enumerable.Repeat("2",45))};
@@ -605,8 +752,8 @@ namespace WordCalc {
                 new DocumentData(doc).Calculate(false);
                 if(copy.Range.Text!="90" || new DocumentData(doc).Find(copy.ID).expression!=longFormula.expression)
                     throw new Exception("Long formula copy lost data.");
-                CheckFieldBoxes(doc,"","");
-                if(!String.IsNullOrEmpty(new DocumentData(doc).Find(copy.ID).name)) throw new Exception("Copied unnamed calculation.");
+                var autoName=new DocumentData(doc).Find(longFormula.id).name;
+                CheckFieldBoxes(doc,autoName,"2__"+autoName);
                 var cost=new Field{id="new",name="cost",text="7"};
                 doc.Range(0,0).Select();
                 view=new DocumentData(doc);
@@ -626,7 +773,7 @@ namespace WordCalc {
                     view=new DocumentData(doc);
                     var reference=new Field{id="new",calc=true,expression="cost"};
                     view.Commit(view.Prepare(reference,null),reference,false);
-                    if(!String.IsNullOrEmpty(doc.ContentControls[1].Title)) throw new Exception("Unexpected reference name");
+                    if(!doc.ContentControls[1].Title.StartsWith("calc_")) throw new Exception("Missing reference name");
                 }
                 view=new DocumentData(doc);
                 var unnamed=view.Find(copy.ID);
@@ -643,8 +790,8 @@ namespace WordCalc {
                 doc=app.Documents.Open(file,AddToRecentFiles:false);
                 view=new DocumentData(doc);
                 var reopened=view.Calculate(false).fields;
-                if(reopened.Count(f=>f.expression=="cost" && String.IsNullOrEmpty(f.name) && f.display=="7")!=3)
-                    throw new Exception("Repeated unnamed references after reopen");
+                if(reopened.Where(f=>f.expression=="cost" && f.name.StartsWith("calc_") && f.display=="7").Select(f=>f.name).Distinct().Count()!=3)
+                    throw new Exception("Repeated generated references after reopen");
                 if(reopened[0].display!="98") throw new Exception("Copy persistence.");
                 Console.WriteLine("Copied field references passed.");
                 string json="{\"calcs\":{\"99\":{\"name\":\"area\",\"expression\":\"6*7\",\"format\":{\"decimals\":3}}}}";

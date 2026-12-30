@@ -7,7 +7,7 @@ using Office = Microsoft.Office.Core;
 [assembly: ComVisible(false)]
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("WordTest")]
 [assembly: System.Reflection.AssemblyCompany("Md. Akram Hossain")]
-[assembly: System.Reflection.AssemblyVersion("1.10.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.14.3.0")]
 namespace WordCalc {
     [ComVisible(true), Guid("704BE5A9-E298-4270-8101-30DAC6BBF379"), InterfaceType(ComInterfaceType.InterfaceIsIDispatch)]
     public interface IButtons {
@@ -37,12 +37,17 @@ namespace WordCalc {
         Word.Application app;
         Word.Document active;
         bool busy;
+        SelectionSummary summary;
+        void SelectionChanged(Word.Selection selection) {
+            if(summary!=null) summary.SelectionChanged();
+        }
         Manager manager;
         DocumentShortcuts shortcut;
         public void OnConnection(object application,Extensibility.ext_ConnectMode mode,object instance,ref Array custom) {
             Application.EnableVisualStyles();
             app=(Word.Application)application;
             app.DocumentChange += Watch;
+            app.WindowSelectionChange+=SelectionChanged;
             shortcut=new DocumentShortcuts(id=>Execute(id,false));
             Watch();
         }
@@ -50,6 +55,7 @@ namespace WordCalc {
             try {
                 if(active!=null) active.ContentControlOnExit -= OnExit;
             } catch(COMException) {}
+            if(summary!=null) summary.Close();
             active=null;
             try {
                 if(app.Documents.Count>0) {
@@ -70,6 +76,8 @@ namespace WordCalc {
             finally { busy=false; }
         }
         public void OnDisconnection(Extensibility.ext_DisconnectMode mode,ref Array custom) {
+            if(summary!=null) summary.Close();
+            try { app.WindowSelectionChange-=SelectionChanged; } catch(COMException) {}
             if(shortcut!=null) { shortcut.Dispose(); shortcut=null; }
             try { app.DocumentChange -= Watch; } catch(COMException) {}
             try { if(active!=null) active.ContentControlOnExit -= OnExit; } catch(COMException) {}
@@ -92,6 +100,11 @@ namespace WordCalc {
                 <toggleButton id='wcHighlight' getPressed='HighlightPressed' label='Highlight' imageMso='TextHighlightColorPicker' keytip='WH' screentip='Highlight Fields' supertip='Turn highlighting on or off for this document. New variables appear in turquoise and calculations in gray when enabled.' onAction='ToggleHighlight'/>
                 <button id='wcFlatten' label='Flatten' imageMso='PasteTextOnly' keytip='WF' screentip='Flatten Fields' supertip='Convert calculations and optionally variables to ordinary text. Converted values no longer update.' onAction='Click'/>
                 <button id='wcRepair' label='Repair' imageMso='FileDocumentInspect' keytip='WR' screentip='Repair Fields' supertip='Restore missing field tags, recover available formulas, and remove unused WordCalc data.' onAction='Click'/>
+
+                <separator id='wcBeforeSummary'/>
+                <button id='wcSummary' label='Summary' showLabel='false' imageMso='AutoSum' keytip='WS' screentip='Selection Summary (Ctrl+Shift+/)' supertip='Show live statistics for numeric WordCalc fields in selected text or table cells, or pick separate fields.' onAction='Click'/>
+                <button id='wcLicense' label='License' showLabel='false' imageMso='FilePermission' keytip='WL' screentip='License' supertip='View license information for WordCalc.' onAction='Click'/>
+                <button id='wcAbout' label='About' showLabel='false' imageMso='About' keytip='WA' screentip='About WordCalc' supertip='View the installed version and publisher.' onAction='Click'/>
               </group></tab></tabs></ribbon></customUI>";
         }
         public void Click(Office.IRibbonControl button) { Execute(button.Id,false); }
@@ -101,6 +114,24 @@ namespace WordCalc {
             try {
                 if(app.Documents.Count==0) throw new Exception("Open a document first.");
                 var doc=app.ActiveDocument;
+                if(id=="wcAbout" || id=="wcLicense") {
+                    bool about=id=="wcAbout";
+                    string version=typeof(Addin).Assembly.GetName().Version.ToString(3);
+                    string message=about?"WordCalc "+version+"\nOffline calculations for Microsoft Word.":
+                        "No license terms are bundled with this version. Contact the publisher for licensing information.";
+                    Notice.Info(new WindowOwner(app.ActiveWindow.Hwnd),about?"About":"License",
+                        message+"\n\nPublisher: Md. Akram Hossain");
+                    return;
+                }
+                if(id=="wcSummary") {
+                    if(summary!=null) summary.Close();
+                    else {
+                        summary=new SelectionSummary(doc);
+                        summary.FormClosed+=delegate { summary=null; };
+                        summary.Show(new WindowOwner(app.ActiveWindow.Hwnd));
+                    }
+                    return;
+                }
                 if(doc.ReadOnly || doc.ProtectionType!=Word.WdProtectionType.wdNoProtection)
                     throw new Exception("WordCalc needs an editable document.");
                 switch(id) {

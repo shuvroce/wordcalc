@@ -33,6 +33,7 @@ namespace WordCalc {
         }
         internal static string Command(Keys key,Keys modifiers) {
             if(key!=Keys.OemQuestion && key!=Keys.Divide) return null;
+            if(modifiers==(Keys.Control|Keys.Shift)) return "wcSummary";
             if(modifiers==Keys.Control) return "wcVariable";
             if(modifiers==Keys.Alt) return "wcFormula";
             return null;

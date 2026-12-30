@@ -9,7 +9,7 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("WordCalc")]
 [assembly: AssemblyDescription("Offline calculations for Microsoft Word")]
 [assembly: AssemblyCompany("Md. Akram Hossain")]
-[assembly: AssemblyVersion("1.10.0.0")]
+[assembly: AssemblyVersion("1.14.3.0")]
 
 namespace WordCalc {
     internal static class Setup {
@@ -22,21 +22,35 @@ namespace WordCalc {
         const string Classes=@"Software\Classes\";
         const string WordKey=@"Software\Microsoft\Office\Word\Addins\"+ProgId;
 #endif
+#if SETUP_TEST
+        const string ClassKey=@"Software\Classes\CLSID\{75F18F45-B6DB-4D76-8281-78DB73D17CA8}";
+#else
         const string ClassKey=Classes+@"CLSID\"+Clsid;
+#endif
+        // In-process COM classes have separate registry views even for an AnyCPU DLL.
+        static readonly RegistryView[] Views=Environment.Is64BitOperatingSystem
+            ? new[]{RegistryView.Registry64,RegistryView.Registry32}
+            : new[]{RegistryView.Registry32};
         static void Set(string key,string name,object value) {
             using(var k=Registry.CurrentUser.CreateSubKey(key)) k.SetValue(name,value);
         }
         internal static void Register(string path) {
-            const string server=ClassKey+@"\InprocServer32";
+            string assembly=AssemblyName.GetAssemblyName(path).FullName;
             Set(Classes+ProgId+@"\CLSID","",Clsid);
-            Set(ClassKey,"","WordCalc.Addin");
-            Set(ClassKey+@"\ProgId","",ProgId);
-            Set(server,"","mscoree.dll");
-            Set(server,"ThreadingModel","Both");
-            Set(server,"Class","WordCalc.Addin");
-            Set(server,"Assembly",AssemblyName.GetAssemblyName(path).FullName);
-            Set(server,"RuntimeVersion","v4.0.30319");
-            Set(server,"CodeBase",new Uri(path).ToString());
+            foreach(var view in Views)
+                using(var root=RegistryKey.OpenBaseKey(RegistryHive.CurrentUser,view))
+                using(var cls=root.CreateSubKey(ClassKey))
+                using(var prog=cls.CreateSubKey("ProgId"))
+                using(var server=cls.CreateSubKey("InprocServer32")) {
+                    cls.SetValue("","WordCalc.Addin");
+                    prog.SetValue("",ProgId);
+                    server.SetValue("","mscoree.dll");
+                    server.SetValue("ThreadingModel","Both");
+                    server.SetValue("Class","WordCalc.Addin");
+                    server.SetValue("Assembly",assembly);
+                    server.SetValue("RuntimeVersion","v4.0.30319");
+                    server.SetValue("CodeBase",new Uri(path).ToString());
+                }
             Set(WordKey,"FriendlyName","WordCalc Native");
             Set(WordKey,"Description","Offline variables and calculations for Word");
             Set(WordKey,"LoadBehavior",3);
@@ -48,8 +62,9 @@ namespace WordCalc {
             return false;
         }
         internal static void Unregister() {
-            foreach(string key in RegistrationKeys)
-                Registry.CurrentUser.DeleteSubKeyTree(key,false);
+            foreach(var view in Views)
+                using(var root=RegistryKey.OpenBaseKey(RegistryHive.CurrentUser,view))
+                    foreach(string key in RegistrationKeys) root.DeleteSubKeyTree(key,false);
         }
         [STAThread] static int Main(string[] args) {
             try {

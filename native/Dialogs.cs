@@ -167,7 +167,7 @@ namespace WordCalc {
             : base((f.id=="new"?"Insert ":"Edit ")+(f.calc?"Calculation":"Variable"),f.calc?666:420,f.calc?598:232,f.calc?"Calculation":"Variable") {
             field=f; evaluate=prepare;
             int w=ClientSize.Width;
-            Caption(f.calc?"Calculation name (optional)":"Variable name",18,14,300);
+            Caption(f.calc?"Calculation name (auto if blank)":"Variable name (auto if blank)",18,14,300);
             name=Input(new TextBox{Text=f.name,MaxLength=40,AccessibleName="Name"},18,38,f.calc?300:w-36,25);
             if(f.calc) {
                 Caption("Result",18,75,180).Height=19;
@@ -246,12 +246,42 @@ namespace WordCalc {
         ComboBox Pick(int x,int y,int width,string label) {
             return Place(new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName=label},x,y,width,28);
         }
+        internal Func<Editor,string> PickReferences;
+        void PickFromWord() {
+            if(PickReferences==null) return;
+            int start=input.SelectionStart,length=input.SelectionLength;
+            string names=null;
+            try { names=PickReferences(this); }
+            catch(Exception ex) { Warn(ex); }
+            Activate();
+            input.Focus();
+            input.Select(start,length);
+            if(String.IsNullOrEmpty(names)) return;
+            if(input.TextLength-length+names.Length>input.MaxLength) {
+                Notice.Info(this,"Formula","The selected references would exceed 4096 characters.");
+                return;
+            }
+            Insert(names);
+        }
         void BuildFormula(List<Field> fields) {
             Caption("Variables and named results",336,14,312);
-            var names=Pick(336,38,215,"References");
+            var names=Pick(336,38,160,"References");
             foreach(var f in fields.Where(x=>x.id!=field.id && !String.IsNullOrEmpty(x.name))) names.Items.Add(f.name);
             if(names.Items.Count>0) names.SelectedIndex=0;
-            ActionButton("Insert",561,36,87,()=>Insert(names.Text)).Enabled=names.Items.Count>0;
+            ActionButton("Insert",502,37,67,()=>Insert(names.Text)).Enabled=names.Items.Count>0;
+            var pick=ActionButton("Pick",575,37,73,PickFromWord);
+            pick.Enabled=names.Items.Count>0;
+            pick.TextImageRelation=TextImageRelation.ImageBeforeText;
+            var icon=new Bitmap(16,16);
+            using(var g=Graphics.FromImage(icon)) {
+                g.DrawRectangle(SystemPens.ControlText,1,2,12,11);
+                g.DrawLine(SystemPens.ControlText,1,6,13,6);
+                g.DrawLine(SystemPens.ControlText,5,2,5,13);
+                g.FillRectangle(SystemBrushes.Highlight,6,7,7,6);
+            }
+            pick.Image=icon;
+            pick.Disposed+=delegate { icon.Dispose(); };
+            tips.SetToolTip(pick,"Pick variables and named calculations from the document.");
             math=Place(new Equation(input){BackColor=SystemColors.Window},18,193,630,109);
             Caption("Click a term to select it. Tab moves between template boxes.",18,310,630);
             input.KeyPress+=(sender,e)=>{

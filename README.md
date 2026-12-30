@@ -21,7 +21,7 @@ pwsh -NoProfile -File .\native\build.ps1
 
 The build compiles the C# formula engine into WordCalc.dll, runs the engine tests,
 and generates the multi-size icon, wizard artwork and offline installer
-`release/WordCalc-Setup-1.10.0.exe`. A copy with the guide is packaged in
+`release/WordCalc-Setup-1.14.3.exe`. A copy with the guide is packaged in
 `release/WordCalc-Native-Windows.zip`.
 
 ## Test setup
