@@ -7,7 +7,7 @@ using System.Windows.Forms;
 using Word=Microsoft.Office.Interop.Word;
 
 namespace WordCalc {
-    // A modal, nearly transparent surface captures gestures without moving Word's selection.
+    // A nearly transparent surface captures gestures without moving Word's selection.
     internal sealed class ReferencePicker : Form {
         internal sealed class Span {
             internal readonly string Name,Id;
@@ -18,16 +18,15 @@ namespace WordCalc {
             readonly List<Span> fields;
             readonly List<Span> selected=new List<Span>();
             internal Picks(List<Span> spans) { fields=spans.OrderBy(s=>s.Start).ToList(); }
-            internal Span[] Selected { get { return selected.ToArray(); } }
             internal string Text { get { return String.Join(", ",selected.Select(s=>s.Name)); } }
             internal Span At(int pos) { return fields.FirstOrDefault(s=>s.Start<=pos && pos<s.End); }
             internal void Select(int from,int to,bool drag) {
+                selected.Clear();
                 int first=Math.Min(from,to),last=Math.Max(from,to);
                 foreach(var s in fields) {
                     if(s.Start>last) break;
                     if(s.End<=first) continue;
-                    if(!selected.Contains(s)) selected.Add(s);
-                    else if(!drag) selected.Remove(s);
+                    selected.Add(s);
                     if(!drag) break;
                 }
             }
@@ -66,39 +65,22 @@ namespace WordCalc {
                 }
             }
         }
-        sealed class Bar : Dialog {
-            readonly TextBox names;
-            readonly Button done;
-            internal Bar(ReferencePicker picker) : base("Pick references",445,108) {
-                Caption("Click to toggle a field or drag across several. Scroll with the wheel.",12,9,421);
-                names=Input(new TextBox{ReadOnly=true,AccessibleName="Picked references"},12,33,421,25);
-                done=ActionButton("Done",241,70,92,picker.Finish);
-                done.Enabled=false;
-                AcceptButton=done;
-                CancelButton=ActionButton("Cancel",341,70,92,Close);
-                FormClosed+=delegate { if(!picker.IsDisposed) picker.DialogResult=picker.accepted?DialogResult.OK:DialogResult.Cancel; };
-                MouseWheel+=picker.ScrollWord;
-            }
-            internal void UpdateNames(string value) {
-                names.Text=value;
-                names.SelectionStart=value.Length;
-                names.ScrollToCaret();
-                done.Enabled=value.Length!=0;
-            }
-        }
         [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd,out Rect rect);
-        [DllImport("user32.dll")] static extern bool IsWindow(IntPtr hwnd);
         [StructLayout(LayoutKind.Sequential)] struct Rect { public int Left,Top,Right,Bottom; }
         readonly Word.Window window;
         readonly Picks picks;
-        readonly Bar bar;
         readonly Guides guides;
         Span hovered;
         readonly IntPtr hwnd;
-        bool accepted;
         Point? down;
         int? start;
-        ReferencePicker(Word.Window word,List<Span> spans) {
+        protected override bool ShowWithoutActivation { get { return true; } }
+        protected override void WndProc(ref Message m) {
+            // WM_MOUSEACTIVATE: accept pointer input without taking keyboard focus.
+            if(m.Msg==0x21) { m.Result=new IntPtr(3); return; }
+            base.WndProc(ref m);
+        }
+        internal ReferencePicker(Word.Window word,List<Span> spans,Editor editor) {
             window=word;
             hwnd=new IntPtr(word.Hwnd);
             picks=new Picks(spans);
@@ -110,12 +92,11 @@ namespace WordCalc {
             Rect r;
             if(!GetWindowRect(hwnd,out r)) throw new InvalidOperationException("Word window unavailable.");
             Bounds=Rectangle.FromLTRB(r.Left,r.Top,r.Right,r.Bottom);
-            bar=new Bar(this);
             guides=new Guides();
             Shown+=delegate {
                 guides.Bounds=Bounds;
                 guides.Show(this);
-                bar.Show(this);
+                editor.BringToFront();
             };
             MouseMove+=(sender,e)=>ShowGuides(PointToScreen(e.Location));
             MouseLeave+=delegate { if(!down.HasValue) ClearGuides(); };
@@ -140,9 +121,8 @@ namespace WordCalc {
                 int? end=drag?Position(point):start;
                 if(start.HasValue && end.HasValue) {
                     picks.Select(start.Value,end.Value,drag);
-                    bar.UpdateNames(picks.Text);
+                    if(picks.Text.Length!=0) editor.InsertReferences(picks.Text,(ModifierKeys & Keys.Control)!=0);
                 }
-                bar.Activate();
             };
         }
         void ClearGuides() {
@@ -185,33 +165,6 @@ namespace WordCalc {
             ClearGuides();
             try { window.SmallScroll(Down:-3*Math.Sign(e.Delta)); }
             catch(COMException) { }
-        }
-        void Finish() {
-            if(picks.Text.Length==0) return;
-            accepted=true;
-            bar.Close();
-        }
-        protected override bool ProcessCmdKey(ref Message msg,Keys key) {
-            if(key==Keys.Escape) { bar.Close(); return true; }
-            if(key==Keys.Enter) { Finish(); return true; }
-            return base.ProcessCmdKey(ref msg,key);
-        }
-        internal static Span[] Run(Form editor,Form manager,Word.Window window,List<Span> spans) {
-            using(var picker=new ReferencePicker(window,spans))
-            using(var timer=new Timer{Interval=300}) {
-                double opacity=editor.Opacity,prior=manager==null?1:manager.Opacity;
-                timer.Tick+=delegate { if(!IsWindow(picker.hwnd)) picker.DialogResult=DialogResult.Cancel; };
-                try {
-                    editor.Opacity=0;
-                    if(manager!=null) manager.Opacity=0;
-                    timer.Start();
-                    return picker.ShowDialog(editor)==DialogResult.OK?picker.picks.Selected:null;
-                } finally {
-                    timer.Stop();
-                    if(manager!=null && !manager.IsDisposed) manager.Opacity=prior;
-                    if(!editor.IsDisposed) editor.Opacity=opacity;
-                }
-            }
         }
     }
 }

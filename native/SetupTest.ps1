@@ -40,7 +40,11 @@ try {
         if ((Get-FileHash "$folder\WordCalc.dll").Hash -ne (Get-FileHash "$build\WordCalc.dll").Hash) {throw 'Add-in mismatch'}
         if (Test-Path "$folder\TestShortcut.lnk") {throw 'Unexpected Start menu shortcut'}
         if ($entry.Publisher -cne 'Md. Akram Hossain') {throw 'Wrong publisher'}
+        $signer=(Get-AuthenticodeSignature "$build\SetupTest.exe").SignerCertificate
         foreach ($binary in "$folder\WordCalc.exe","$folder\WordCalc.dll",$uninstaller,"$build\..\WordCalc-Setup-$version.exe") {
+            if ($signer -and (Get-AuthenticodeSignature $binary).SignerCertificate.Thumbprint -ne $signer.Thumbprint) {
+                throw "Unexpected or missing signature in $binary"
+            }
             if ((Get-Item $binary).VersionInfo.CompanyName -cne $entry.Publisher) {throw "Wrong company in $binary"}
         }
         Write-Output "$pass passed"

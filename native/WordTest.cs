@@ -293,7 +293,24 @@ namespace WordCalc {
                 if(table.Cell(1,1).Range.Text.TrimEnd('\r','\a')!="12.5" ||
                    table.Cell(1,1).Range.ContentControls.Count!=1 || table.Cell(1,2).Range.Text!="Keep\r\a")
                     throw new Exception("Table selection replacement "+DocumentData.Json.Serialize(new[]{table.Cell(1,1).Range.Text,table.Cell(1,2).Range.Text,doc.Content.Text}));
-                Console.WriteLine("Selected text, cancellation and table replacement passed.");
+                table.Cell(1,2).Range.Text="";
+                table.Cell(1,2).Select();
+                InsertSelection(doc,true,"","4+5");
+                if(table.Cell(1,2).Range.ContentControls[1].Range.Text!="9") throw new Exception("Empty cell insertion");
+                var rows=doc.Tables.Add(doc.Range(0,0),2,2);
+                rows.Cell(1,2).Range.Text="abc";
+                foreach(int row in new[]{1,2}) {
+                    int mark=rows.Cell(row,2).Range.End;
+                    doc.Range(mark,mark).Select();
+                    if(!app.Selection.Range.IsEndOfRowMark) throw new Exception("Expected row marker");
+                    InsertSelection(doc,true,"","",true);
+                    if(app.Selection.Start!=mark) throw new Exception("Cancel moved row cursor");
+                    InsertSelection(doc,true,"","6*7");
+                    string expected=row==1?"abc42":"42";
+                    if(rows.Cell(row,2).Range.Text.TrimEnd('\r','\a')!=expected || rows.Rows.Count!=2 ||
+                        rows.Cell(row,1).Range.Text!="\r\a") throw new Exception("Row-end insertion failed: "+row+" "+rows.Rows.Count+" "+DocumentData.Json.Serialize(rows.Range.Text));
+                }
+                Console.WriteLine("Row ends, selected text, cancellation and table replacement passed.");
             } finally { CloseTestDocument(doc); }
         }
         static void CheckCancelFocus(Word.Document doc) {
@@ -348,7 +365,7 @@ namespace WordCalc {
                 manager.Show(new WindowOwner(window.Hwnd));
                 Application.DoEvents();
                 var tabs=manager.Controls.OfType<TabControl>().Single();
-                bool foreground=false,nameFocused=false;
+                bool foreground=false,inputFocused=false;
                 timer.Tick+=delegate {
                     var editor=Application.OpenForms.OfType<Editor>().FirstOrDefault();
                     if(editor==null) return;
@@ -356,7 +373,7 @@ namespace WordCalc {
                     foreground=WindowOwner.GetForegroundWindow()==editor.Handle;
                     var inputs=editor.Controls.OfType<Dialog.InputFrame>().SelectMany(c=>c.Controls.OfType<TextBox>());
                     bool calc=tabs.SelectedIndex==1;
-                    if(calc) nameFocused=inputs.Single(t=>t.AccessibleName=="Name").Focused;
+                    inputFocused=inputs.Single(t=>t.AccessibleName==(calc?"Formula":"Value")).Focused;
                     inputs.Single(t=>t.AccessibleName==(calc?"Formula":"Value")).Text=calc?"Units*7":"6";
                     editor.AcceptButton.PerformClick();
                 };
@@ -370,9 +387,10 @@ namespace WordCalc {
                        doc.ContentControls[i+1].Range.Text!=(i==0?"6":"42") ||
                        (foreground && WindowOwner.GetForegroundWindow()!=manager.Handle))
                         throw new Exception("Manage Fields lost focus or result on tab "+i+" focus "+FocusClass(window.Hwnd));
+                    if(!inputFocused) throw new Exception("Value or Formula did not receive focus.");
                     Console.WriteLine("Manager tab "+i+" retained focus. Foreground check: "+foreground);
                 }
-                if(!nameFocused) throw new Exception("Calculation name did not receive initial focus.");
+
                 bool active=WindowOwner.GetForegroundWindow()==manager.Handle;
                 Console.WriteLine("Before close: "+FocusClass(window.Hwnd)+" foreground "+active);
                 manager.Close();
@@ -404,7 +422,7 @@ namespace WordCalc {
             }
             return visible;
         }
-        static void CheckPicker(Word.Document doc,bool cancel) {
+        static void CheckPicker(Word.Document doc,bool cancel,bool insert=false) {
             doc.Application.Visible=true;
             doc.Application.ScreenRefresh();
             var points=new List<Point>();
@@ -415,63 +433,139 @@ namespace WordCalc {
             }
             doc.Range(0,0).Select();
             string actual=null;
-            int stage=0;
-            bool outlines=true;
+            string one=doc.ContentControls[1].Title,two=doc.ContentControls[2].Title;
+            bool valid=true;
             using(var timer=new Timer{Interval=250}) {
                 timer.Tick+=delegate {
                     var editor=Application.OpenForms.OfType<Editor>().FirstOrDefault();
                     if(editor==null) return;
+                    timer.Stop();
                     var box=editor.Controls.OfType<Dialog.InputFrame>().SelectMany(t=>t.Controls.OfType<TextBox>()).Single(t=>t.AccessibleName=="Formula");
-                    if(stage==0) {
-                        stage++;
-                        box.Text="SUM(□)";
-                        box.Select(4,1);
-                        editor.BeginInvoke(new Action(()=>editor.Controls.OfType<Button>().Single(b=>b.Text=="Pick").PerformClick()));
-                    } else if(stage==1) {
-                        var picker=Application.OpenForms.OfType<ReferencePicker>().FirstOrDefault();
-                        if(picker==null) { if(editor.Visible && editor.Enabled) editor.Close(); return; }
-                        stage++;
-                        var bar=picker.OwnedForms.OfType<Dialog>().Single();
-                        outlines &= Gesture(picker,points[0],points[0]);
-                        outlines &= Gesture(picker,points[0],points[0]);
-                        outlines &= Gesture(picker,points[1],points[1]);
-                        outlines &= Gesture(picker,points[1],points[0]);
-                        var done=bar.Controls.OfType<Button>().Single(b=>b.Text=="Done");
-                        if(done.Enabled && !cancel) done.PerformClick(); else bar.Close();
-                    } else {
-                        timer.Stop();
-                        actual=box.Text;
-                        editor.CancelButton.PerformClick();
-                    }
+                    var picker=Application.OpenForms.OfType<ReferencePicker>().FirstOrDefault();
+                    if(picker==null) { editor.Close();return; }
+                    valid &= picker.Enabled && picker.Visible && editor.Visible && !editor.Controls.OfType<Button>().Any(b=>b.Text=="Pick") && !picker.OwnedForms.OfType<Dialog>().Any();
+                    box.Text="SUM(□)";
+                    box.Select(4,1);
+                    valid &= Gesture(picker,points[0],points[0]);
+                    valid &= box.Text=="SUM("+one+")" && box.Focused;
+                    editor.InsertReferences(two,true);
+                    valid &= box.Text=="SUM("+one+", "+two+")";
+                    box.SelectAll();
+                    valid &= Gesture(picker,points[1],points[0]);
+                    valid &= box.Text==one+", "+two;
+                    box.SelectAll();
+                    valid &= Gesture(picker,points[0],points[0]);
+                    box.SelectedText="*";
+                    valid &= Gesture(picker,points[1],points[1]);
+                    actual=box.Text;
+                    if(cancel) editor.CancelButton.PerformClick();
+                    else if(insert) editor.AcceptButton.PerformClick();
+                    else editor.Close();
                 };
                 timer.Start();
                 DocumentData.Insert(doc,true);
             }
-            if(!outlines || stage!=2 || actual!=(cancel?"SUM(□)":"SUM("+doc.ContentControls[2].Title+", "+doc.ContentControls[1].Title+")") || doc.Application.Selection.Start!=0)
-                throw new Exception("Picker returned "+actual);
-            if(!cancel) using(var summary=new SelectionSummary(doc))
-            using(var timer=new Timer{Interval=200}) {
-                summary.Show(new WindowOwner(doc.ActiveWindow.Hwnd));
-                timer.Tick+=delegate {
-                    var picker=Application.OpenForms.OfType<ReferencePicker>().Single();
-                    timer.Stop();
-                    var bar=picker.OwnedForms.OfType<Dialog>().Single();
-                    Gesture(picker,points[1],points[1]);
-                    Gesture(picker,points[0],points[0]);
-                    var done=bar.Controls.OfType<Button>().Single(b=>b.Text=="Done");
-                    if(done.Enabled) done.PerformClick(); else bar.Close();
-                };
-                timer.Start();
-                summary.Controls.OfType<Button>().Single(b=>b.Text=="Pick").PerformClick();
-                var labels=summary.Controls.OfType<Label>().Select(l=>l.Text).ToArray();
-                if(!labels.Contains("49") || !labels.Contains("-35")) throw new Exception("Summary picker "+String.Join(",",labels));
-                summary.SelectionChanged();
-                System.Threading.Thread.Sleep(180);
-                Application.DoEvents();
-                if(!summary.Controls.OfType<Label>().Any(l=>l.Text=="No numeric fields selected")) throw new Exception("Live selection");
-                Console.WriteLine("Summary picker and return to live selection passed.");
+            if(insert) {
+                if(doc.ContentControls.Count!=3 || doc.ContentControls[1].Range.Text!="294") throw new Exception("Insert after picking failed");
+                Console.WriteLine("Saved picked calculation passed.");
+                return;
             }
-            Console.WriteLine(cancel?"Picker cancellation passed.":"Toggle, reverse drag, formula insertion and original caret passed.");
+            if(!valid || actual!=one+"*"+two || doc.Application.Selection.Start!=0)
+                throw new Exception("Direct reference insertion failed: "+actual+" valid="+valid);
+            Console.WriteLine(cancel?"Picker cancellation passed.":"Direct click, append, reverse drag and original caret passed.");
+        }
+        static void CheckStatus(Word.Document doc) {
+            var app=doc.Application;
+            app.Visible=true;
+            var window=doc.ActiveWindow;
+            window.WindowState=Word.WdWindowState.wdWindowStateMaximize;
+            doc.Content.Text="10 20 test";
+            foreach(int p in new[]{3,0}) {
+                var control=doc.ContentControls.Add(Word.WdContentControlType.wdContentControlText,doc.Range(p,p+2));
+                control.Tag="wc2:v:x"+p;
+            }
+            doc.Content.Select();
+            window.Activate();
+            window.SetFocus();
+            var hwnd=new IntPtr(window.Hwnd);
+            WindowOwner.SetForegroundWindow(hwnd);
+            Console.WriteLine("Settings command "+app.CommandBars.GetLabelMso("AddInManager"));
+            foreach(int scale in new[]{100,125,150}) using(var preview=new SettingsDialog(new StatusPreferences())) {
+                preview.StartPosition=FormStartPosition.Manual;
+                preview.Location=new Point(-15000,-15000);
+                preview.Show();
+                preview.AutoScaleMode=AutoScaleMode.None;
+                float factor=342f/preview.ClientSize.Width*scale/100;
+                preview.Scale(new SizeF(factor,factor));
+                using(var font=new Font(preview.Font.FontFamily,preview.Font.Size*factor)) {
+                    preview.Font=font;
+                    var pages=preview.Controls.OfType<TabControl>().Single();
+                    for(int index=0;index<3;index++) {
+                        pages.SelectedIndex=index;
+                        Application.DoEvents();
+                        using(var image=new Bitmap(preview.Width,preview.Height)) {
+                            preview.DrawToBitmap(image,new Rectangle(Point.Empty,image.Size));
+                            image.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"settings-"+scale+"-"+index+".png"));
+                        }
+                    }
+                    preview.Close();
+                }
+            }
+            StatusPreferences.Key=Dialog.PositionKey+@"\Settings";
+            var options=new StatusPreferences();
+            if(!options.Enabled || options.Mask!=7) throw new Exception("Status defaults");
+            using(var dialog=new SettingsDialog(options)) {
+                dialog.Opacity=0;
+                dialog.Show();
+                var tabs=dialog.Controls.OfType<TabControl>().Single();
+                if(tabs.SelectedIndex!=0 || String.Join(",",tabs.TabPages.Cast<TabPage>().Select(t=>t.Text))!="Settings,License,About")
+                    throw new Exception("Settings tab order");
+                foreach(var check in tabs.TabPages[0].Controls.OfType<CheckBox>()) {
+                    if(check.UseCompatibleTextRendering) throw new Exception("Settings checkbox must use GDI");
+                    check.Checked=true;
+                }
+                foreach(int i in new[]{1,2}) {
+                    tabs.SelectedIndex=i;
+                    var label=tabs.SelectedTab.Controls.OfType<Label>().Single();
+                    if(label.UseCompatibleTextRendering || !label.Visible || !label.Text.Contains("Md. Akram Hossain") ||
+                       !label.Text.Contains(i==1?"license terms":typeof(Addin).Assembly.GetName().Version.ToString(3)))
+                        throw new Exception("Settings information missing");
+                }
+                dialog.AcceptButton.PerformClick();
+                options.Save();
+                if(new StatusPreferences().Mask!=63) throw new Exception("Status options");
+            }
+            options.Enabled=false;
+            options.Save();
+            if(new StatusPreferences().Enabled) throw new Exception("Hidden preference");
+            options.Enabled=true;
+            options.Mask=7;
+            using(var summary=new SelectionSummary(doc,options,delegate {})) {
+                for(int i=0;i<100;i++) {
+                    Application.DoEvents();
+                    System.Threading.Thread.Sleep(50);
+                    var status=Application.OpenForms.OfType<StatusInfo>().FirstOrDefault();
+                    if(status==null || !status.Visible) continue;
+                    Console.WriteLine(status.Bounds+" "+status.Text);
+                    if(status.Text!="Average: 15     Count: 2     Sum: 30") throw new Exception("Unexpected status text");
+                    if(status.Height>28*status.Font.Size/12) throw new Exception("Overlay too tall");
+                    options.Mask=63;
+                    summary.Queue();
+                    for(int j=0;j<40 && !status.Text.Contains("Subtraction: -10");j++) {
+                        System.Threading.Thread.Sleep(50); Application.DoEvents();
+                    }
+                    if(!status.Text.Contains("Minimum: 10") || !status.Text.Contains("Maximum: 20") || !status.Text.Contains("Subtraction: -10"))
+                        throw new Exception("Custom statistics: "+status.Text);
+                    doc.Range(doc.Content.End-1,doc.Content.End-1).Select();
+                    summary.Queue();
+                    System.Threading.Thread.Sleep(180);
+                    Application.DoEvents();
+                    if(status.Visible) throw new Exception("Summary did not hide");
+                    Console.WriteLine("Live status checks passed.");
+                    return;
+                }
+                throw new Exception("No overlay. Word foreground: "+(WindowOwner.GetForegroundWindow()==hwnd));
+            }
         }
         static void CheckSummary(Word.Document doc) {
             var table=doc.Tables.Add(doc.Range(0,0),3,2);
@@ -491,19 +585,11 @@ namespace WordCalc {
             int last=doc.Content.End-1;
             var second=doc.ContentControls.Add(Word.WdContentControlType.wdContentControlText,doc.Range(last-2,last));
             second.Tag="wc2:c:70+7";
-            using(var summary=new SelectionSummary(doc)) {
+            using(var summary=new SelectionSummary(doc,new StatusPreferences(),delegate {})) {
                 table.Columns[1].Select();
                 var stats=String.Join(",",SelectionSummary.Statistics(summary.Read(sel)));
                 if(!SelectionSummary.InTable(sel) || stats!="3,150,50,20,100,50") throw new Exception("Column: "+stats);
-                summary.Opacity=0;
-                summary.Show();
-                Application.DoEvents();
-                if(!summary.Controls.OfType<Label>().Any(l=>l.Text=="150")) throw new Exception("Initial summary");
                 table.Cell(1,1).Range.Select();
-                summary.Queue();
-                System.Threading.Thread.Sleep(180);
-                Application.DoEvents();
-                if(summary.Controls.OfType<Label>().Any(l=>l.Text=="150")) throw new Exception("Stale summary");
                 if(summary.Read(sel).Single()!=100) throw new Exception("Single cell");
                 table.Cell(1,1).Merge(table.Cell(1,2));
                 table.Cell(1,1).Select();
@@ -573,7 +659,7 @@ namespace WordCalc {
                 throw new Exception("Incorrect equation grouping.");
             var ribbon=new System.Xml.XmlDocument();
             ribbon.LoadXml(new Addin().GetCustomUI(""));
-            if(ribbon.GetElementsByTagName("button").Count!=9 || ribbon.GetElementsByTagName("toggleButton").Count!=1) throw new Exception("Ribbon button count");
+            if(ribbon.GetElementsByTagName("button").Count!=7 || ribbon.GetElementsByTagName("toggleButton").Count!=1) throw new Exception("Ribbon button count");
             var keys=new HashSet<string>();
             foreach(System.Xml.XmlElement button in ribbon.SelectNodes("//*[local-name()='button' or local-name()='toggleButton']")) {
                 if(button.GetAttribute("imageMso")=="" || button.GetAttribute("screentip")=="" ||
@@ -589,9 +675,11 @@ namespace WordCalc {
                     throw new Exception("Document shortcut modifiers");
             }
             var group=ribbon.GetElementsByTagName("group")[0];
+            if(group.Attributes["getImage"].Value!="GroupIcon" || new Addin().GroupIcon(null)==null)
+                throw new Exception("Collapsed WordCalc group icon missing");
             var ids=String.Join(",",group.ChildNodes.Cast<System.Xml.XmlElement>().Select(el=>el.GetAttribute("id")));
-            if(ids!="wcVariable,wcFormula,wcManage,wcBeforeUpdate,wcUpdate,wcAfterUpdate,wcHighlight,wcFlatten,wcRepair,wcBeforeSummary,wcSummary,wcLicense,wcAbout"
-                || ribbon.GetElementsByTagName("separator").Count!=3 || ribbon.SelectNodes("//*[@showLabel='false' and ((@id='wcSummary' and @imageMso='AutoSum') or (@id='wcLicense' and @imageMso='FilePermission') or (@id='wcAbout' and @imageMso='About'))]").Count!=3 ||
+            if(ids!="wcVariable,wcFormula,wcManage,wcBeforeUpdate,wcUpdate,wcAfterUpdate,wcHighlight,wcFlatten,wcRepair,wcBeforeSettings,wcSettings"
+                || ribbon.GetElementsByTagName("separator").Count!=3 || ribbon.SelectNodes("//*[@showLabel='false' and @id='wcSettings' and @imageMso='AddInManager']").Count!=1 ||
                 group.ChildNodes[0].Attributes["imageMso"].Value!="FieldInsert" ||
                 group.ChildNodes[1].Attributes["imageMso"].Value!="TableFormulaDialog")
                 throw new Exception("Ribbon groups or icons");
@@ -611,6 +699,7 @@ namespace WordCalc {
                 if(!addon.Connect) throw new Exception("Word did not connect the COM add-in.");
                 Console.WriteLine("Connected to Word "+app.Version);
                 doc=app.Documents.Add();
+                if(args.Contains("--status")) { CheckStatus(doc);return 0; }
                 if(args.Contains("--summary")) { CheckSummary(doc); return 0; }
                 if(args.Contains("--benchmark")) { BenchmarkHighlight(doc); return 0; }
                 if(args.Contains("--focus")) { CheckCancelFocus(doc); CheckManagerFocus(doc); return 0; }
@@ -623,15 +712,15 @@ namespace WordCalc {
                 new DocumentData(doc).Commit(Engine.Run(new List<Field>{v},v),v);
                 var price=doc.ContentControls[1];
                 v.name=price.Title;
-                if(args.Contains("--pick") && !v.name.StartsWith("var_")) throw new Exception("Missing variable name");
+                if(args.Contains("--pick") && !v.name.StartsWith("v_")) throw new Exception("Missing variable name");
                 var pos=doc.Content.End-1;
                 doc.Range(pos,pos).Select();
                 var c=new Field{id="new",calc=true,expression="="+v.name+"*6"};
                 new DocumentData(doc).Commit(Engine.Run(new List<Field>{v,c},c),c);
                 var total=doc.ContentControls[2];
                 c.name=total.Title;
-                if(!c.name.StartsWith("calc_")) throw new Exception("Missing generated name");
-                if(args.Contains("--pick")) { CheckPicker(doc,true); CheckPicker(doc,false); return 0; }
+                if(!c.name.StartsWith("c_")) throw new Exception("Missing generated name");
+                if(args.Contains("--pick")) { CheckPicker(doc,true); CheckPicker(doc,false); CheckPicker(doc,false,true); return 0; }
                 if(price.Range.HighlightColorIndex!=Word.WdColorIndex.wdTurquoise ||
                    total.Range.HighlightColorIndex!=Word.WdColorIndex.wdGray25)
                     throw new Exception("New fields did not inherit highlighting.");
@@ -773,7 +862,7 @@ namespace WordCalc {
                     view=new DocumentData(doc);
                     var reference=new Field{id="new",calc=true,expression="cost"};
                     view.Commit(view.Prepare(reference,null),reference,false);
-                    if(!doc.ContentControls[1].Title.StartsWith("calc_")) throw new Exception("Missing reference name");
+                    if(!doc.ContentControls[1].Title.StartsWith("c_")) throw new Exception("Missing reference name");
                 }
                 view=new DocumentData(doc);
                 var unnamed=view.Find(copy.ID);
@@ -790,7 +879,7 @@ namespace WordCalc {
                 doc=app.Documents.Open(file,AddToRecentFiles:false);
                 view=new DocumentData(doc);
                 var reopened=view.Calculate(false).fields;
-                if(reopened.Where(f=>f.expression=="cost" && f.name.StartsWith("calc_") && f.display=="7").Select(f=>f.name).Distinct().Count()!=3)
+                if(reopened.Where(f=>f.expression=="cost" && f.name.StartsWith("c_") && f.display=="7").Select(f=>f.name).Distinct().Count()!=3)
                     throw new Exception("Repeated generated references after reopen");
                 if(reopened[0].display!="98") throw new Exception("Copy persistence.");
                 Console.WriteLine("Copied field references passed.");

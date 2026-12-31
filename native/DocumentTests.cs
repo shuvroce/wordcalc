@@ -56,11 +56,11 @@ namespace WordCalc {
             result=Compute(Variable("price","10"),Variable("price","11"),Calc("price","2__price"),Calc("price"),Calc("price"));
             Equal(result.fields[1].name,"3__price");
             Equal(result.fields[4].display,"10");
-            Equal(result.fields[4].name.StartsWith("calc_"),true);
+            Equal(result.fields[4].name.StartsWith("c_"),true);
             Equal(result.fields[3].name!=result.fields[4].name,true);
             var blank=Variable("  ","3");
             var generated=Engine.Run(new List<Field>{blank,Calc("old*2")},blank,"old");
-            Equal(generated.fields[0].name.StartsWith("var_"),true);
+            Equal(generated.fields[0].name.StartsWith("v_"),true);
             Equal(generated.fields[1].display,"6");
             result=Compute(Variable("price__2","8"),Variable("2__price","5"),Variable("2__price","3"),
                 Calc("price__2 + 2__price","2__sum"),Calc("2__sum + 3__price"));

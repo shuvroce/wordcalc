@@ -58,6 +58,7 @@ class WordCalcIcon {
             int offset=6+16*sizes.Length;
             foreach(int size in sizes) using(var image=Render(size)) using(var data=new MemoryStream()) {
                 image.Save(data,ImageFormat.Png);
+                if(size==32) image.Save(args[3],ImageFormat.Png);
                 if(size==256) image.Save(args[1],ImageFormat.Png);
                 writer.Write((byte)size);writer.Write((byte)size);writer.Write((short)0);
                 writer.Write((short)1);writer.Write((short)32);

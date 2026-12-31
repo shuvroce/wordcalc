@@ -21,7 +21,7 @@ pwsh -NoProfile -File .\native\build.ps1
 
 The build compiles the C# formula engine into WordCalc.dll, runs the engine tests,
 and generates the multi-size icon, wizard artwork and offline installer
-`release/WordCalc-Setup-1.14.3.exe`. A copy with the guide is packaged in
+`release/WordCalc-Setup-1.16.5.exe`. A copy with the guide is packaged in
 `release/WordCalc-Native-Windows.zip`.
 
 ## Test setup
@@ -30,6 +30,20 @@ Run `.\native\SetupTest.ps1` after building. It exercises silent installation,
 repair and removal using a separate test executable, temporary registration
 and folder under WordCalcSetupTest. It leaves the real installation alone.
 Only distribute the versioned setup EXE or ZIP from the release folder.
+
+## Optional local signing
+
+Run `pwsh -NoProfile -File .\native\build.ps1 -SelfSign` on the signing PC.
+This uses the current user's non-exportable code-signing certificate named
+`WordCalc local signing` with subject `CN=Md. Akram Hossain`. It signs the
+add-in, launcher, uninstaller and setup EXE with SHA-256. The default build
+is unsigned and overwrites the same output files.
+
+Only the public certificate is exported to `release/WordCalc-Publisher.cer`.
+Verify its SHA-256 fingerprint independently before relying on it. Setup
+does not change certificate trust. These offline signatures have no trusted
+timestamp and do not establish public publisher identity or SmartScreen
+reputation. Re-sign current builds before the certificate expires.
 
 ## Test in Word
 

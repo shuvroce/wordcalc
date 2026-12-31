@@ -7,71 +7,43 @@ using System.Windows.Forms;
 using Word=Microsoft.Office.Interop.Word;
 
 namespace WordCalc {
-    internal sealed class SelectionSummary : Dialog {
+    internal sealed class SelectionSummary : IDisposable {
         readonly Word.Document doc;
         readonly Timer refresh=new Timer{Interval=120};
-        readonly Label[] values=new Label[6];
-        readonly Label status;
+        readonly StatusInfo status;
+        readonly StatusPreferences settings;
         Dictionary<string,Field> snapshot;
-        protected override bool ShowWithoutActivation { get { return true; } }
-        internal SelectionSummary(Word.Document document):base("Summary",254,246) {
+        internal SelectionSummary(Word.Document document,StatusPreferences options,Action configure) {
             doc=document;
-            string[] labels={"Count","Sum","Average","Minimum","Maximum","Subtraction"};
-            for(int i=0;i<labels.Length;i++) {
-                Caption(labels[i],14,12+i*29,92);
-                values[i]=Caption("—",106,12+i*29,134);
-                values[i].TextAlign=ContentAlignment.TopRight;
-            }
-            status=Caption("",14,185,226);
-            ActionButton("Pick",152,209,88,PickFields);
-            status.ForeColor=SystemColors.GrayText;
+            settings=options;
+            status=new StatusInfo(new IntPtr(doc.ActiveWindow.Hwnd),settings,configure);
             refresh.Tick+=delegate { UpdateSelection(); };
-            Shown+=delegate { DocumentData.Changed+=InvalidateData; UpdateSelection(); };
+            DocumentData.Changed+=InvalidateData;
+            Queue();
         }
         void InvalidateData(Word.Document source) {
             if(source==doc) { snapshot=null; Queue(); }
         }
-        internal void Queue() { refresh.Stop(); refresh.Start(); }
-        protected override void Dispose(bool disposing) {
-            if(disposing) { DocumentData.Changed-=InvalidateData; refresh.Dispose(); }
-            base.Dispose(disposing);
+        internal void Queue() {
+            refresh.Stop();
+            if(settings.Enabled) refresh.Start();
+            else status.Display(null);
         }
-        protected override bool ProcessCmdKey(ref Message msg,Keys keys) {
-            if(keys==Keys.Escape || keys==(Keys.Control|Keys.Shift|Keys.OemQuestion)) { Close();return true; }
-            return base.ProcessCmdKey(ref msg,keys);
+        public void Dispose() {
+            DocumentData.Changed-=InvalidateData;
+            refresh.Dispose();
+            status.Dispose();
         }
         internal static bool InTable(Word.Selection selection) {
             try { return selection!=null && (bool)selection.get_Information(Word.WdInformation.wdWithInTable)
                 && selection.StoryType==Word.WdStoryType.wdMainTextStory; }
             catch(COMException) { return false; }
         }
-        string[] picked;
-        bool picking;
-        internal void SelectionChanged() {
-            if(picking) return;
-            picked=null;
-            Queue();
-        }
         void LoadNumbers(DocumentData data) {
             var result=data.Inspect();
             var errors=new HashSet<string>(result.problems.Select(p=>p.controlId));
             snapshot=result.fields.Where(f=>!errors.Contains(f.id) && f.value is double &&
                 (f.calc || !String.IsNullOrWhiteSpace(f.text))).ToDictionary(f=>f.id);
-        }
-        void PickFields() {
-            refresh.Stop();
-            picking=true;
-            try {
-                var data=new DocumentData(doc);
-                LoadNumbers(data);
-                if(snapshot.Count==0) { status.Text="No numeric fields available"; return; }
-                var chosen=ReferencePicker.Run(this,null,doc.Application.ActiveWindow,data.Spans(snapshot.Values));
-                if(chosen!=null) picked=chosen.OrderBy(x=>x.Start).Select(x=>x.Id).ToArray();
-            } catch(COMException) { picked=null; }
-            finally {
-                picking=false;
-                if(!IsDisposed) UpdateSelection();
-            }
         }
         List<double> Numbers(IEnumerable<string> ids) {
             if(snapshot==null) LoadNumbers(new DocumentData(doc));
@@ -118,11 +90,9 @@ namespace WordCalc {
             var numbers=new List<double>();
             try {
                 var selection=doc.Application.Selection;
-                if(selection.Document==doc) numbers=picked==null?Read(selection):Numbers(picked);
-                status.Text=numbers.Count==0?"No numeric fields selected":picked==null?"":"Picked fields";
-            } catch(COMException) { status.Text="No numeric fields selected"; }
-            var text=Statistics(numbers);
-            for(int i=0;i<values.Length;i++) values[i].Text=text[i];
+                if(selection.Document==doc) numbers=Read(selection);
+            } catch(COMException) { snapshot=null; }
+            status.Display(numbers.Count==0?null:Statistics(numbers));
         }
     }
 }

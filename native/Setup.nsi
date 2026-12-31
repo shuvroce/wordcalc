@@ -8,12 +8,18 @@ SetCompressor /SOLID lzma
     !define ID "WordCalcSetupTest"
     !define APP "WordCalcTest.exe"
     !define LINK "$INSTDIR\TestShortcut.lnk"
-    OutFile "${BUILD}\SetupTest.exe"
+    !define OUTPUT "${BUILD}\SetupTest.exe"
 !else
     !define ID "WordCalcNative"
     !define APP "WordCalc.exe"
     !define LINK "$SMPROGRAMS\WordCalc.lnk"
-    OutFile "..\release\WordCalc-Setup-${VERSION}.exe"
+    !define OUTPUT "..\release\WordCalc-Setup-${VERSION}.exe"
+!endif
+!ifdef MAKE_UNINSTALLER
+    OutFile "${BUILD}\MakeUninstaller.exe"
+    SilentInstall silent
+!else
+    OutFile "${OUTPUT}"
 !endif
 !define PUBLISHER "Md. Akram Hossain"
 !define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\${ID}"
@@ -43,10 +49,12 @@ VIAddVersionKey "LegalCopyright" "WordCalc"
 !define MUI_FINISHPAGE_RUN_NOTCHECKED
 !insertmacro MUI_PAGE_FINISH
 !define MUI_UNCONFIRMPAGE_TEXT_TOP "Remove WordCalc from Word and your Windows account? Your documents and their displayed results will remain intact.$\r$\n$\r$\nSave your work and close Word first."
+!ifndef SIGNED_UNINSTALLER
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !define MUI_FINISHPAGE_TEXT "WordCalc has been removed. Your documents are unchanged."
 !insertmacro MUI_UNPAGE_FINISH
+!endif
 !insertmacro MUI_LANGUAGE "English"
 
 Function Welcome
@@ -80,6 +88,11 @@ FunctionEnd
 !macroend
 
 Section "WordCalc"
+!ifdef MAKE_UNINSTALLER
+    WriteUninstaller "$EXEDIR\${ID}-Uninstall.exe"
+    IfErrors 0 +2
+    SetErrorLevel 1
+!else
 !ifdef SETUP_TEST
     ; Reproduce an upgrade from a version without an Installed Apps entry.
     ReadRegStr $1 HKCU "${ARP}" "DisplayVersion"
@@ -101,7 +114,11 @@ Section "WordCalc"
     File "${BUILD}\WordCalc.dll"
     File /oname=WordCalc.exe "${BUILD}\${APP}"
     File "README.md"
+!ifdef SIGNED_UNINSTALLER
+    File /oname=Uninstall.exe "${BUILD}\${ID}-Uninstall.exe"
+!else
     WriteUninstaller "$INSTDIR\Uninstall.exe"
+!endif
     IfErrors failed
     ClearErrors
     ExecWait '"$INSTDIR\WordCalc.exe" /register' $0
@@ -130,8 +147,10 @@ Section "WordCalc"
     MessageBox MB_ICONSTOP "WordCalc could not finish installation. Close Word and run setup again to repair it." /SD IDOK
     Abort
     done:
+!endif
 SectionEnd
 
+!ifndef SIGNED_UNINSTALLER
 Section "Uninstall"
     !insertmacro CheckWord
     InitPluginsDir
@@ -148,6 +167,7 @@ Section "Uninstall"
     Delete "$INSTDIR\README.md"
     IfErrors failed
     DeleteRegKey HKCU "Software\${ID}\DialogPositions"
+    DeleteRegKey HKCU "Software\${ID}\Settings"
     DeleteRegKey /ifempty HKCU "Software\${ID}"
     DeleteRegKey HKCU "${ARP}"
     Delete "$INSTDIR\Uninstall.exe"
@@ -158,3 +178,4 @@ Section "Uninstall"
     Abort
     done:
 SectionEnd
+!endif

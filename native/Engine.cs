@@ -78,7 +78,7 @@ namespace WordCalc {
         }
         static string GenerateName(bool calc,HashSet<string> taken) {
             string name;
-            do { name=(calc?"calc_":"var_")+Guid.NewGuid().ToString("N").Substring(0,6); }
+            do { name=(calc?"c_":"v_")+Guid.NewGuid().ToString("N").Substring(0,6); }
             while(!taken.Add(name));
             return name;
         }
@@ -88,7 +88,7 @@ namespace WordCalc {
             if(!fields.Any(f=>String.IsNullOrWhiteSpace(f.name))) return;
             var taken=new HashSet<string>(fields.Select(f=>f.name),Names);
             foreach(var f in fields.Where(f=>String.IsNullOrWhiteSpace(f.name))) {
-                string stem=(f.calc?"calc_":"var_")+f.id.TrimStart('-');
+                string stem=(f.calc?"c_":"v_")+f.id.TrimStart('-');
                 f.name=stem;
                 for(int i=2;!taken.Add(f.name);i++) f.name=stem+"_"+i.ToString(Invariant);
             }

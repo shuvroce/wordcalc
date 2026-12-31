@@ -180,8 +180,10 @@ namespace WordCalc {
             if(!f.calc) Caption("Start with a letter, underscore, or copy prefix such as 2__.",18,140,w-36);
             if(f.calc) {
                 BuildFormula(fields);
-                ActiveControl=name;
+
             }
+            ActiveControl=input;
+            Shown+=delegate { input.Focus(); input.Select(input.TextLength,0); if(f.calc) Preview(); };
             int bottom=ClientSize.Height-51;
             Cancel(w-220,bottom);
             AcceptButton=ActionButton(f.id=="new"?"Insert":"Save",w-114,bottom,96,Save);
@@ -192,7 +194,7 @@ namespace WordCalc {
                     if(edit!=preview && edit is TextBox) edit.TextChanged+=Queue;
                     if(c is CheckBox) ((CheckBox)c).CheckedChanged+=Queue;
                 }
-                Shown+=delegate {input.Select(input.TextLength,0);Preview();name.Focus();};
+
             }
         }
         void Queue(object sender,EventArgs e) {debounce.Stop();debounce.Start();}
@@ -246,17 +248,11 @@ namespace WordCalc {
         ComboBox Pick(int x,int y,int width,string label) {
             return Place(new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName=label},x,y,width,28);
         }
-        internal Func<Editor,string> PickReferences;
-        void PickFromWord() {
-            if(PickReferences==null) return;
-            int start=input.SelectionStart,length=input.SelectionLength;
-            string names=null;
-            try { names=PickReferences(this); }
-            catch(Exception ex) { Warn(ex); }
-            Activate();
-            input.Focus();
-            input.Select(start,length);
-            if(String.IsNullOrEmpty(names)) return;
+        internal void InsertReferences(string names,bool append) {
+            int length=input.SelectionLength;
+            string before=input.Text.Substring(0,input.SelectionStart).TrimEnd();
+            if(append && before.Length>0 && "(,+-*/^=<>;&".IndexOf(before[before.Length-1])<0)
+                names=", "+names;
             if(input.TextLength-length+names.Length>input.MaxLength) {
                 Notice.Info(this,"Formula","The selected references would exceed 4096 characters.");
                 return;
@@ -265,25 +261,12 @@ namespace WordCalc {
         }
         void BuildFormula(List<Field> fields) {
             Caption("Variables and named results",336,14,312);
-            var names=Pick(336,38,160,"References");
+            var names=Pick(336,38,215,"References");
             foreach(var f in fields.Where(x=>x.id!=field.id && !String.IsNullOrEmpty(x.name))) names.Items.Add(f.name);
             if(names.Items.Count>0) names.SelectedIndex=0;
-            ActionButton("Insert",502,37,67,()=>Insert(names.Text)).Enabled=names.Items.Count>0;
-            var pick=ActionButton("Pick",575,37,73,PickFromWord);
-            pick.Enabled=names.Items.Count>0;
-            pick.TextImageRelation=TextImageRelation.ImageBeforeText;
-            var icon=new Bitmap(16,16);
-            using(var g=Graphics.FromImage(icon)) {
-                g.DrawRectangle(SystemPens.ControlText,1,2,12,11);
-                g.DrawLine(SystemPens.ControlText,1,6,13,6);
-                g.DrawLine(SystemPens.ControlText,5,2,5,13);
-                g.FillRectangle(SystemBrushes.Highlight,6,7,7,6);
-            }
-            pick.Image=icon;
-            pick.Disposed+=delegate { icon.Dispose(); };
-            tips.SetToolTip(pick,"Pick variables and named calculations from the document.");
+            ActionButton("Insert",561,37,87,()=>Insert(names.Text)).Enabled=names.Items.Count>0;
             math=Place(new Equation(input){BackColor=SystemColors.Window},18,193,630,109);
-            Caption("Click a term to select it. Tab moves between template boxes.",18,310,630);
+            Caption("Click a Word field to insert it. Ctrl+click to append or drag across several fields.",18,310,630);
             input.KeyPress+=(sender,e)=>{
                 if(e.KeyChar!='/' && e.KeyChar!='^') return;
                 int pos=input.SelectionStart;

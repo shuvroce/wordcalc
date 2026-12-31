@@ -1,29 +1,33 @@
-# WordCalc 1.14 for Windows
+# WordCalc 1.16 for Windows
 
-Save your work, close Word and run **WordCalc-Setup-1.14.3.exe**. If you
+Save your work, close Word and run **WordCalc-Setup-1.16.5.exe**. If you
 downloaded the ZIP, extract it first. Setup installs for your Windows account
 and updates earlier native versions in place.
 
 Open Microsoft Word and look for **WordCalc** on the **Home** tab.
 WordCalc loads inside Word and has no Start menu shortcut.
+Open **Settings** on the ribbon to access the **License** and **About** tabs.
 
-Select text, table cells or the whole document and press **Ctrl+Shift+/**
-or click **Summary**. Only numeric WordCalc fields count. Choose **Pick**
-to combine separate fields across paragraphs and tables. Subtraction uses
-the first number minus the others in document order. Changing the Word
-selection resumes live updates. Repeat the shortcut to close the window.
-In a calculation, place the cursor in the formula or select a placeholder and
-choose **Pick**. Click a variable or named result to select it, click again to
-remove it, or drag across several fields. Scroll with the mouse wheel.
-Press **Enter** or **Done** to insert the names separated by commas. For example,
-picking Length and Width inside `SUM(□)` produces `SUM(Length, Width)`.
-Press **Esc** to return without changing the formula.
+Select text, table cells or the entire document to see Average, Count and
+Sum for numeric WordCalc fields in the free space on Word’s status bar.
+Open **Settings** or right-click the statistics to change what appears.
+Minimum, Maximum and Subtraction are also available. Subtraction uses the
+first number minus the others in document order. **Ctrl+Shift+/** toggles
+the display. Preferences are saved for your Windows account. If the bar is
+hidden or crowded, some or all statistics may be hidden.
+
+In a calculation, place the cursor in the formula or select a placeholder.
+Click a field in Word to insert its name immediately. Ctrl+click appends
+another name with a comma. Drag across fields to insert several names in
+document order. For example, dragging across Length and Width with the
+placeholder selected in `SUM(□)` produces `SUM(Length, Width)`. Scroll
+with the mouse wheel or move the dialog to reveal more of the document.
 
 In the document, press **Ctrl+/** for Variable or **Alt+/** for Calculation. For ribbon shortcuts,
 press **Alt**, then **H** on English Word, then follow the letters shown.
 WordCalc requests **WV** for Variable, **WC** for Calculation, **WM** for
 Manage Fields, **WU** for Recalculate, **WH** for Highlight, **WF** for
-Flatten and **WR** for Repair. Word may adjust these for conflicts.
+Flatten, **WR** for Repair and **WS** for Settings. Word may adjust these for conflicts.
 
 Run setup again to repair the installation. To remove it, close Word and
 go to **Settings → Apps → Installed apps → WordCalc → Uninstall**. You can
@@ -95,7 +99,7 @@ removing the field and its text.
 - **Repair** restores tags, recovers formulas and removes stale metadata.
 - **Recalculate** updates the document. Pasted copies of `Units` are named
   `2__Units`, `3__Units` and so on. Use those names directly in formulas,
-  for example `2__Units * 6`. Leave either name blank to generate a unique name such as `var_a3f91b` or `calc_7e2d40`. Older unnamed fields are available in Pick immediately. Recalculate to save their names.
+  for example `2__Units * 6`. Leave either name blank to generate a unique name such as `v_a3f91b` or `c_7e2d40`. Older unnamed fields are available for direct selection immediately. Recalculate to save their names.
   Existing names such as `Units__2` remain valid.
 
 Dialogs open centered the first time and remember their positions for your Windows account. Insert and Edit share a position for each field type.

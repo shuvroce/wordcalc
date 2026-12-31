@@ -337,10 +337,31 @@ namespace WordCalc {
             if(f.calc) throw new Exception("Edit the formula to change its result.");
             if(text!=f.text) Write(controls[id],text);
         }
+        static void CheckTarget(Word.Range range) {
+            if(range.StoryType!=Word.WdStoryType.wdMainTextStory)
+                throw new InvalidOperationException("Place the cursor in the document body or a table cell.");
+            if(range.Start!=range.End) {
+                var edge=range.Duplicate;
+                edge.SetRange(range.Start,range.Start+1);
+                bool overlaps=edge.ParentContentControl!=null;
+                edge.SetRange(range.End-1,range.End);
+                if(overlaps || edge.ParentContentControl!=null || range.ContentControls.Count!=0)
+                    throw new InvalidOperationException("The selection overlaps an existing field. Select only plain text or place the cursor outside the field.");
+            } else if(range.ParentContentControl!=null)
+                throw new InvalidOperationException("The cursor is inside an existing field. Move outside its border to insert a new field, or use Manage Fields to edit it.");
+        }
         internal static void Insert(Word.Document doc,bool calc) {
             // Hold the original range across the modal dialog. Word can include
             // a trailing space, paragraph mark or cell marker in a word selection.
             var target=doc.Application.Selection.Range.Duplicate;
+            // The row terminator is a separate Word position after the last
+            // cell. Move only our duplicate range so Cancel keeps the caret.
+            if(target.Start==target.End && target.IsEndOfRowMark) {
+                int cellEnd=target.Start-1;
+                target.SetRange(cellEnd,cellEnd);
+            }
+            if(target.Text=="\r\a" && target.Cells.Count==1)
+                target.Collapse(Word.WdCollapseDirection.wdCollapseStart);
             string selected="";
             if(target.Start!=target.End) {
                 if(target.ContentControls.Count!=0 || target.Fields.Count!=0 || target.InlineShapes.Count!=0)
@@ -359,6 +380,7 @@ namespace WordCalc {
                 if(target.Text!=selected)
                     throw new Exception("Select only the text to replace.");
             }
+            CheckTarget(target);
             var field=new Field{id="new",calc=calc};
             if(calc) field.expression=selected;
             else field.text=selected;
@@ -378,18 +400,32 @@ namespace WordCalc {
                 if(data==null) data=new DocumentData(doc);
                 return data.Prepare(f,original,preview);
             })) {
-                if(f.calc) dialog.PickReferences=editor=>{
-                    var picked=ReferencePicker.Run(editor,owner as Form,window,data.Spans(data.EditorFields.Where(x=>x.id!=f.id)));
-                    return picked==null?null:String.Join(", ",picked.Select(x=>x.Name));
-                };
                 dialog.FormClosing+=delegate { editorActive=WindowOwner.GetForegroundWindow()==dialog.Handle; };
-                var result=dialog.ShowDialog(owner??new WindowOwner(window.Hwnd));
-                foreground=editorActive;
-                // The modal owner is enabled again. Reclaim it before COM work pumps messages.
-                if(owner!=null && foreground) WindowOwner.SetForegroundWindow(owner.Handle);
-                if(result==DialogResult.OK) {
-                    data.Commit(dialog.Output,f,owner==null,target);
-                    return true;
+                var parent=owner??new WindowOwner(window.Hwnd);
+                var refs=f.calc?data.EditorFields.Where(x=>x.id!=f.id).ToList():null;
+                while(true) {
+                    DialogResult result;
+                    using(var surface=refs!=null && refs.Count>0?new ReferencePicker(window,data.Spans(refs),dialog):null) {
+                        // Shown only fires on the first display of a reused WinForms dialog.
+                        EventHandler show=delegate {
+                            if(!dialog.Visible || surface==null || surface.Visible) return;
+                            surface.Show(parent);
+                            dialog.BringToFront();
+                        };
+                        dialog.VisibleChanged+=show;
+                        try { result=dialog.ShowDialog(parent); }
+                        finally { dialog.VisibleChanged-=show; }
+                    }
+                    foreground=editorActive;
+                    if(owner!=null && foreground) WindowOwner.SetForegroundWindow(owner.Handle);
+                    if(result!=DialogResult.OK) break;
+                    try {
+                        data.Commit(dialog.Output,f,owner==null,target);
+                        return true;
+                    } catch(InsertionRejected ex) {
+                        Notice.Info(parent,"Cannot insert field",ex.Message);
+                        dialog.DialogResult=DialogResult.None;
+                    }
                 }
             }
             // Restore the editing pane after WinForms has released its modal owner.
@@ -397,14 +433,40 @@ namespace WordCalc {
             if(owner==null) WindowOwner.RestoreFocus(window,foreground);
             return false;
         }
+        sealed class InsertionRejected : Exception {
+            internal InsertionRejected(System.Runtime.InteropServices.COMException error)
+                : base("Word could not insert a field here. Your entry is still in the editor. Copy it before cancelling to try another location.\n\n"+
+                    error.Message+" (0x"+error.ErrorCode.ToString("X8")+")",error) {}
+        }
+        Word.ContentControl AddTextControl(Word.Range target) {
+            CheckTarget(target);
+            int start=target.Start,end=target.End;
+            var kind=Word.WdContentControlType.wdContentControlText;
+            int count=doc.ContentControls.Count;
+            try {
+                return doc.ContentControls.Add(kind,doc.Range(start,end));
+            } catch(System.Runtime.InteropServices.COMException first) {
+                // Retry via Word's current selection only if nothing was inserted
+                // and Word can select the exact original range without expanding it.
+                if(doc.ContentControls.Count!=count || target.Start!=start || target.End!=end ||
+                   doc.Application.ActiveDocument!=doc) throw new InsertionRejected(first);
+                try {
+                    target.Select();
+                    var selected=doc.Application.Selection.Range;
+                    if(selected.StoryType!=target.StoryType || selected.Start!=start || selected.End!=end)
+                        throw new InsertionRejected(first);
+                    return doc.ContentControls.Add(kind);
+                } catch(System.Runtime.InteropServices.COMException retry) {
+                    throw new InsertionRejected(retry);
+                }
+            }
+        }
         internal void Commit(Result result,Field f,bool manual=true,Word.Range target=null) {
             bool inserted=f.id=="new";
             if(inserted) {
                 var range=target??doc.Application.Selection.Range;
-                if(range.StoryType!=Word.WdStoryType.wdMainTextStory || range.ParentContentControl!=null)
-                    throw new Exception("Place the cursor in the document body outside an existing control.");
                 if(target==null) range.Collapse(Word.WdCollapseDirection.wdCollapseEnd);
-                var cc=doc.ContentControls.Add(Word.WdContentControlType.wdContentControlText,range);
+                var cc=AddTextControl(range);
                 result.fields.First(x=>x.id=="new").id=f.id=cc.ID;
                 controls[f.id]=cc;
             }
